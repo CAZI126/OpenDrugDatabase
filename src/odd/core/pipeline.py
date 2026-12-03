@@ -46,8 +46,12 @@ from odd.core.evidence import (
 )
 from odd.core.locator import resolve_locator
 from odd.core.lookup import paged_lookup
+from odd.constants import CORE_EVIDENCE_SCHEMA_VERSION
+from odd.core.markup import MARKUP_VERSION
+from odd.core.tables import TABLES_SCHEMA_VERSION
 from odd.core.selective import (
     CORE_INDEX_SCHEMA_VERSION,
+    CORE_SLICE_SCHEMA_VERSION,
     build_index_payload,
     build_slice_payload,
     index_view,
@@ -309,6 +313,7 @@ class CorePipeline:
         application_numbers: tuple[str, ...] = (),
         offline: bool = False,
         write: bool = True,
+        archive_raw_path: str | None = None,
     ) -> EvidenceResult:
         """Extract from the preserved bytes: the whole document, an index, or a slice.
 
@@ -320,6 +325,7 @@ class CorePipeline:
 
         raw = self.raw_store.resolve(set_id, source_version)
         xml_bytes = raw.label_path.read_bytes()
+        archive_read: dict[str, str] = {}
         normalized = self.parser.parse(xml_bytes, raw.identity)
         regulatory = (
             self._regulatory_sources(
@@ -327,6 +333,8 @@ class CorePipeline:
                 raw.identity.raw_sha256,
                 application_numbers=application_numbers,
                 offline=offline,
+                archive_raw_path=archive_raw_path,
+                archive_read=archive_read,
             )
             if include_drugsfda
             else None
@@ -351,6 +359,7 @@ class CorePipeline:
                 requested_application_numbers=application_numbers,
                 include_drugsfda=include_drugsfda,
                 regulatory_sources=regulatory,
+                regulatory_archive=archive_read or None,
                 section_payload=section_payload,
             )
             name = f"slice-{slice_fingerprint(piece)}.json"
@@ -485,6 +494,23 @@ class CorePipeline:
         regulatory_checks, regulatory_failures = self._check_regulatory_sources(payload)
         checks.extend(regulatory_checks)
         failures.extend(regulatory_failures)
+        schema = payload.get("schema_version")
+        # Anything shaped like a slice is checked as one, whatever it calls itself:
+        # renaming the kind must not switch the rebuild off.
+        if (isinstance(schema, str) and schema.startswith(_SLICE_PREFIX)) or (
+            "label_evidence" in payload or "request" in payload
+        ):
+            checks.extend(self._check_slice(payload))
+        elif schema in (CORE_EVIDENCE_SCHEMA_VERSION, CORE_INDEX_SCHEMA_VERSION):
+            checks.append(self._check_bundle_fields(payload, source, sections, is_index))
+        else:
+            checks.append(
+                Check(
+                    "bundle_schema",
+                    False,
+                    f"unverifiable_version: this ODD does not write bundles of kind {schema!r}",
+                )
+            )
         return VerificationReport(
             ok=all(item.ok for item in checks) and not failures,
             checks=tuple(checks),
@@ -594,6 +620,8 @@ class CorePipeline:
         *,
         application_numbers: tuple[str, ...] = (),
         offline: bool = False,
+        archive_raw_path: str | None = None,
+        archive_read: dict[str, str] | None = None,
     ) -> list[dict[str, Any]]:
         """Cite what the FDA archive states about this label's application.
 
@@ -604,13 +632,21 @@ class CorePipeline:
         up as an answer.
         """
 
-        snapshot = self._preserved_archive() if offline else self._retrieved_archive()
+        if archive_raw_path is not None:
+            # Re-building something already cited: read exactly the archive it
+            # names, never whichever one happens to be newest now.
+            snapshot = self._named_archive(archive_raw_path)
+        else:
+            snapshot = self._preserved_archive() if offline else self._retrieved_archive()
         if snapshot is None:
             return []
         # Take retrieval time from the immutable stored manifest, not the wall
         # clock, so the same archive bytes always produce the same bundle bytes.
         stored_retrieval = snapshot.metadata["retrieval"]
         archive_raw_path = relative_to_root(snapshot.archive_path, self.data_root)
+        if archive_read is not None:
+            # Which archive was read, even if no row of it ends up cited.
+            archive_read.update(raw_path=archive_raw_path, raw_sha256=snapshot.sha256)
         archive = {
             **stored_retrieval,
             "raw_metadata_path": relative_to_root(snapshot.metadata_path, self.data_root),
@@ -672,6 +708,235 @@ class CorePipeline:
         plan = resolve_download()
         body, retrieval = retrieve_archive(plan)
         return self.drugsfda_store.store(body, retrieval)
+
+    def _check_bundle_fields(
+        self,
+        payload: dict[str, Any],
+        source: dict[str, Any],
+        sections: list[Any],
+        is_index: bool,
+    ) -> Check:
+        """Rebuild a whole bundle or index from the preserved bytes and compare all of it.
+
+        Everything the bytes decide must be identical: every passage, in order,
+        none missing, none repeated, none added to, and the source, document and
+        extraction blocks. A few fields record the request or lookup instead of
+        the bytes (the term asked for, the lookup URL, the candidate selection,
+        and the FDA half, which has its own row-by-row checks); those are taken
+        from the bundle as given and are not claimed by this check.
+        """
+
+        try:
+            set_id = str((source.get("official_document_id") or {}).get("value"))
+            version = str((source.get("document_version") or {}).get("value"))
+            if is_index:
+                rebuilt = type(self).extract(
+                    self, set_id, version, index_only=True, offline=True, write=False
+                ).payload
+                context = (
+                    ("document", "requested_term"),
+                    ("regulatory_index",),
+                    ("completeness", "regulatory_index"),
+                )
+            else:
+                chosen = (payload.get("extraction") or {}).get("section_filter") or {}
+                rebuilt = type(self).extract(
+                    self,
+                    set_id,
+                    version,
+                    section_codes=tuple(str(v) for v in chosen.get("section_codes") or ()),
+                    section_name_contains=tuple(
+                        str(v) for v in chosen.get("section_name_contains") or ()
+                    ),
+                    offline=True,
+                    write=False,
+                ).payload
+                context = (
+                    ("drug", "requested_term"),
+                    ("label_source", "official_lookup_url"),
+                    ("selection",),
+                    ("regulatory_sources",),
+                )
+            for path in context:
+                given, into = payload, rebuilt
+                for key in path[:-1]:
+                    given, into = given.get(key), into.get(key)
+                if isinstance(given, dict) and isinstance(into, dict) and path[-1] in given:
+                    into[path[-1]] = given[path[-1]]
+            differing = sorted(
+                key
+                for key in set(payload) | set(rebuilt)
+                if canonical_json_bytes(payload.get(key)) != canonical_json_bytes(rebuilt.get(key))
+            )
+        except Exception as exc:  # noqa: BLE001 - verify reports, it does not raise
+            return Check("bundle_fields", False, f"bundle could not be rebuilt: {exc}")
+        return Check(
+            "bundle_fields",
+            not differing,
+            "rebuilt from the preserved bytes and identical in everything the bytes decide"
+            if not differing
+            else f"differs from the bundle rebuilt from the preserved bytes in: "
+            f"{', '.join(differing)}",
+        )
+
+    def _check_slice(self, payload: dict[str, Any]) -> list[Check]:
+        """Run the slice checks; a malformed slice is a failed check, never a crash."""
+
+        try:
+            return self._check_slice_unguarded(payload)
+        except Exception as exc:  # noqa: BLE001 - verify reports, it does not raise
+            return [
+                Check(
+                    "slice_request",
+                    False,
+                    f"slice is malformed and cannot be checked: {type(exc).__name__}: {exc}",
+                ),
+                Check("slice_recomputed", False, "not attempted"),
+            ]
+
+    def _check_slice_unguarded(self, payload: dict[str, Any]) -> list[Check]:
+        """Rebuild the slice from its own request and the bytes it names; compare all of it.
+
+        Checking the fields one by one always leaves a field nobody thought of.
+        A slice is a pure function of its request and the preserved bytes, so the
+        whole of it is rebuilt and compared. This proves what the slice says is
+        true to the source; it cannot prove the request itself was not narrowed.
+        """
+
+        checks: list[Check] = []
+        expected = {
+            "schema_version": CORE_SLICE_SCHEMA_VERSION,
+            "tables_schema_version": TABLES_SCHEMA_VERSION,
+            "markup_version": MARKUP_VERSION,
+        }
+        stale = {key: payload.get(key) for key, value in expected.items() if payload.get(key) != value}
+        checks.append(
+            Check(
+                "slice_version",
+                not stale,
+                "slice was written by these versions of ODD"
+                if not stale
+                else f"unverifiable_version: this ODD writes {expected}, the slice states "
+                f"{stale}; rebuild the slice to verify it",
+            )
+        )
+        request = payload.get("request")
+        source = payload.get("label_source")
+        completeness = payload.get("completeness")
+        request_ok, request_note = False, "slice request or label source is malformed"
+        archive_path: str | None = None
+        if isinstance(request, dict) and isinstance(source, dict) and isinstance(completeness, dict):
+            set_id = request.get("set_id")
+            version = request.get("source_version")
+            named_id = (source.get("official_document_id") or {}).get("value")
+            named_version = (source.get("document_version") or {}).get("value")
+            try:
+                raw = self.raw_store.resolve(str(set_id), str(version))
+                resolved = relative_to_root(raw.label_path, self.data_root)
+            except ODDError as exc:
+                resolved, request_note = None, f"requested document is not preserved: {exc}"
+            if resolved is not None:
+                request_ok = (
+                    set_id == named_id
+                    and version == named_version
+                    and resolved == source.get("raw_path")
+                )
+                request_note = (
+                    "request names the same preserved label as label_source"
+                    if request_ok
+                    else "request and label_source name different documents or files"
+                )
+        checks.append(Check("slice_request", request_ok, request_note))
+        source_ok, source_note = True, "slice names no FDA archive and carries no FDA rows"
+        if isinstance(request, dict) and isinstance(completeness, dict):
+            rows = payload.get("regulatory_evidence")
+            if request.get("include_drugsfda") is True:
+                named = completeness.get("regulatory_archive")
+                if not isinstance(named, dict):
+                    source_ok, source_note = False, (
+                        "unverifiable_source: the slice asked for FDA rows but names no archive"
+                    )
+                else:
+                    archive_path = str(named.get("raw_path", ""))
+                    cited = {
+                        (str(row.get("archive", {}).get("raw_path")), str(row.get("archive", {}).get("raw_sha256")))
+                        for row in (rows if isinstance(rows, list) else [])
+                        if isinstance(row, dict)
+                    }
+                    pair = (archive_path, str(named.get("raw_sha256", "")))
+                    if not isinstance(rows, list) or cited - {pair}:
+                        source_ok, source_note = False, (
+                            "unverifiable_source: FDA rows cite an archive other than the one named"
+                        )
+                    else:
+                        try:
+                            actual = sha256_bytes(self._resolve_inside_root(archive_path).read_bytes())
+                        except (ProvenanceValidationFailure, OSError):
+                            actual = None
+                        source_ok = actual == pair[1]
+                        source_note = (
+                            "the named FDA archive is preserved and matches its digest"
+                            if source_ok
+                            else "unverifiable_source: the named FDA archive is missing or "
+                            "does not match its digest"
+                        )
+            elif payload.get("regulatory_evidence") or "regulatory_archive" in completeness:
+                source_ok, source_note = False, (
+                    "slice did not ask for FDA rows but carries FDA evidence"
+                )
+        else:
+            source_ok, source_note = False, "slice request is malformed"
+        checks.append(Check("slice_regulatory_source", source_ok, source_note))
+        if not (checks[0].ok and request_ok and source_ok):
+            checks.append(Check("slice_recomputed", False, "not attempted"))
+            return checks
+        try:
+            rebuilt = type(self).extract(
+                self,
+                str(request["set_id"]),
+                str(request["source_version"]),
+                slice_only=True,
+                section_codes=tuple(request.get("requested_section_codes", [])),
+                section_locators=tuple(request.get("requested_section_locators", [])),
+                application_numbers=tuple(request.get("requested_application_numbers", [])),
+                include_drugsfda=bool(request.get("include_drugsfda")),
+                offline=True,
+                write=False,
+                archive_raw_path=archive_path,
+            ).payload
+        except Exception as exc:  # noqa: BLE001 - any failure to rebuild is a failed check
+            checks.append(
+                Check("slice_recomputed", False, f"slice could not be rebuilt: {exc}")
+            )
+            return checks
+        same = canonical_json_bytes(rebuilt) == canonical_json_bytes(payload)
+        differing = sorted(
+            key
+            for key in set(rebuilt) | set(payload)
+            if canonical_json_bytes(rebuilt.get(key)) != canonical_json_bytes(payload.get(key))
+        )
+        checks.append(
+            Check(
+                "slice_recomputed",
+                same,
+                "the whole slice was rebuilt from its request and the preserved bytes, "
+                "and is identical"
+                if same
+                else f"rebuilt slice differs from the given slice in: {', '.join(differing)}",
+            )
+        )
+        return checks
+
+    def _named_archive(self, raw_path: str) -> ArchiveSnapshot:
+        """The preserved archive at exactly this path; refuse if it is not there."""
+
+        for snapshot in self.drugsfda_store.preserved():
+            if relative_to_root(snapshot.archive_path, self.data_root) == raw_path:
+                return snapshot
+        raise ProvenanceValidationFailure(
+            "unverifiable_source: the FDA archive this slice names is not preserved here",
+            details={"archive_raw_path": raw_path},
+        )
 
     def _preserved_archive(self) -> ArchiveSnapshot | None:
         """The archive already preserved here, or nothing. Retrieves nothing.
@@ -1182,6 +1447,9 @@ def _reverify_index_entry(
         "section_code": entry.get("section_code"),
         "xml_locator": locator,
     }
+
+
+_SLICE_PREFIX = "odd-core-evidence-slice/"
 
 
 def _reverify_section(

@@ -24,6 +24,7 @@ from typing import Any
 from odd.constants import PARSER_VERSION
 from odd.core.evidence import UNKNOWN, relative_to_root
 from odd.core.markup import MARKUP_VERSION
+from odd.errors import ProvenanceValidationFailure
 from odd.core.tables import TABLES_SCHEMA_VERSION, footnote_ids, section_layout
 from odd.models import NormalizedDocument, RawDocument, SourceSection
 from odd.parsers.spl.parser import build_locator_map, parse_document_root
@@ -31,7 +32,7 @@ from odd.provenance.canonical import canonical_json_bytes
 from odd.provenance.hashing import sha256_bytes
 
 CORE_INDEX_SCHEMA_VERSION = "odd-core-index/1.0.0"
-CORE_SLICE_SCHEMA_VERSION = "odd-core-evidence-slice/1.3.0"
+CORE_SLICE_SCHEMA_VERSION = "odd-core-evidence-slice/1.4.0"
 
 COMPLETE = "COMPLETE"
 INCOMPLETE = "INCOMPLETE"
@@ -236,6 +237,7 @@ def build_slice_payload(
     requested_application_numbers: tuple[str, ...] = (),
     include_drugsfda: bool = False,
     regulatory_sources: list[dict[str, Any]] | None = None,
+    regulatory_archive: dict[str, str] | None = None,
     section_payload: Any,
 ) -> dict[str, Any]:
     """Return exactly the passages and FDA rows that were named, and nothing else."""
@@ -306,6 +308,9 @@ def build_slice_payload(
         "markup_version": MARKUP_VERSION,
         "regulatory_evidence": kept,
         "completeness": {
+            **(
+                {"regulatory_archive": regulatory_archive} if include_drugsfda else {}
+            ),
             "section_index": COMPLETE,
             "requested_section_codes": {
                 code: (FOUND if code.casefold() in present_codes else NOT_FOUND)
@@ -351,12 +356,22 @@ def _with_tables(items: list[dict[str, Any]], raw: RawDocument) -> list[dict[str
     parents = {child: parent for parent in root.iter() for child in parent}
     names = footnote_ids(root)
     for item in items:
-        element = by_locator.get(item["evidence"]["xml_locator"])
-        layout = (
-            section_layout(element, parents=parents, names=names)
-            if element is not None
-            else {"text_marked": "", "heading_marked": "", "tables": []}
-        )
+        locator = item["evidence"]["xml_locator"]
+        element = by_locator.get(locator)
+        if element is None:
+            # The passage came from these same bytes, so this cannot happen; if it
+            # does, an empty layout would be a silent false answer.
+            raise ProvenanceValidationFailure(
+                "a returned section's locator does not resolve in the preserved raw "
+                "source, so its tables and marked text cannot be read",
+                details={"xml_locator": locator},
+            )
+        try:
+            layout = section_layout(element, parents=parents, names=names)
+        except ProvenanceValidationFailure as error:
+            raise ProvenanceValidationFailure(
+                error.message, details={**error.details, "xml_locator": locator}
+            ) from error
         item["tables"] = layout["tables"]
         item["text_marked"] = layout["text_marked"]
         item["heading_marked"] = layout["heading_marked"]

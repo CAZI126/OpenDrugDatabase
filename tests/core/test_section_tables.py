@@ -41,7 +41,7 @@ def test_footnotes_are_lifted_out_and_placed() -> None:
     assert table["rows"][2]["cells"][0]["footnote_ids"] == ["fnA"]
     assert table["footnotes"] == [
         {"id": "fnA", "text": "For CrCl <15 reduce in proportion.",
-         "text_marked": "For CrCl <15 reduce in proportion.", "row": 2, "col": 0},
-        {"id": "fn-2", "text": "after each 4 hours",
-         "text_marked": "after each 4 hours", "row": 3, "col": 1},
+         "text_marked": "For CrCl <15 reduce in proportion.", "row": 2, "col": 0, "where": "cell"},
+        {"id": "fn:2", "text": "after each 4 hours",
+         "text_marked": "after each 4 hours", "row": 3, "col": 1, "where": "cell"},
     ]

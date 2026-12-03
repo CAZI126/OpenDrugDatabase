@@ -20,10 +20,11 @@ from typing import Any
 from xml.etree import ElementTree
 
 from odd.core.markup import plain_text, render_marked
+from odd.errors import ProvenanceValidationFailure
 
 __all__ = ["TABLES_SCHEMA_VERSION", "footnote_ids", "section_layout", "section_tables"]
 
-TABLES_SCHEMA_VERSION = "odd-section-tables/1.1.0"
+TABLES_SCHEMA_VERSION = "odd-section-tables/1.2.0"
 
 _WS = re.compile(r"\s+")
 _PARTS = ("thead", "tbody", "tfoot")
@@ -42,8 +43,11 @@ def _collapse(value: str) -> str:
 def footnote_ids(root: ElementTree.Element) -> dict[ElementTree.Element, str]:
     """Name every ``<footnote>`` of the document once.
 
-    The source's ``ID`` attribute when it states one; otherwise ``fn-N``, N being
+    The source's ``ID`` attribute when it states one; otherwise ``fn:N``, N being
     the 1-based position of that footnote among all footnotes of the document.
+    A colon can never appear in an XML ID, so a made-up name cannot equal a
+    stated one. Two footnotes can still share a stated ID in a malformed source;
+    ``section_layout`` refuses to build a section that carries such a name.
     """
 
     names: dict[ElementTree.Element, str] = {}
@@ -51,7 +55,7 @@ def footnote_ids(root: ElementTree.Element) -> dict[ElementTree.Element, str]:
         (e for e in root.iter() if _local(e.tag) == "footnote"), start=1
     ):
         stated = (element.attrib.get("ID") or "").strip()
-        names[element] = stated or f"fn-{number}"
+        names[element] = stated or f"fn:{number}"
     return names
 
 
@@ -66,9 +70,21 @@ def _cell_text(cell: ElementTree.Element) -> str:
     return plain_text(cell, drop_footnotes=True)
 
 
-def _span(cell: ElementTree.Element, name: str) -> int:
-    value = (cell.attrib.get(name) or "").strip()
-    return int(value) if value.isdigit() and int(value) > 0 else 1
+def _span(cell: ElementTree.Element, name: str) -> tuple[int, str | None]:
+    """The span the source states, and the stated value when it is not a span.
+
+    A missing attribute is 1. A positive whole number (surrounding whitespace
+    allowed) is that number. Anything else ("100%", "0", "") is also 1, as
+    HTML treats it, and the value exactly as stated is returned so it is kept.
+    """
+
+    stated = cell.attrib.get(name)
+    if stated is None:
+        return 1, None
+    value = stated.strip()
+    if value and value.isascii() and value.isdigit() and int(value) > 0:
+        return int(value), None
+    return 1, stated
 
 
 def _rows(table: ElementTree.Element) -> list[ElementTree.Element]:
@@ -88,6 +104,35 @@ def _rows(table: ElementTree.Element) -> list[ElementTree.Element]:
     return found
 
 
+def _owner(node: ElementTree.Element, parents: dict[ElementTree.Element, ElementTree.Element]):
+    """The nearest ``<table>`` above ``node``: the only table that holds it."""
+
+    while node in parents:
+        node = parents[node]
+        if _local(node.tag) == "table":
+            return node
+    return None
+
+
+def _where(
+    note: ElementTree.Element,
+    table: ElementTree.Element,
+    parents: dict[ElementTree.Element, ElementTree.Element],
+) -> str:
+    """``cell``, ``caption`` or ``table``: what part of its own table carries a footnote."""
+
+    node = note
+    found = "table"
+    while node in parents and parents[node] is not table:
+        node = parents[node]
+        name = _local(node.tag)
+        if name in ("td", "th"):
+            return "cell"
+        if name == "caption":
+            found = "caption"
+    return found
+
+
 def _one_table(
     table: ElementTree.Element,
     index: int,
@@ -96,24 +141,39 @@ def _one_table(
     marked: Any,
 ) -> dict[str, Any]:
     caption = next((c for c in table if _local(c.tag) == "caption"), None)
+    own = [
+        e for e in table.iter() if _local(e.tag) == "footnote" and _owner(e, parents) is table
+    ]
     rows: list[dict[str, Any]] = []
     where: dict[ElementTree.Element, tuple[int, int]] = {}
     for row_number, row in enumerate(_rows(table)):
         holder = _local(parents[row].tag)
         cells: list[dict[str, Any]] = []
         for col_number, cell in enumerate(c for c in row if _local(c.tag) in ("td", "th")):
-            notes = [e for e in cell.iter() if _local(e.tag) == "footnote"]
+            notes = [
+                e
+                for e in cell.iter()
+                if _local(e.tag) == "footnote" and _owner(e, parents) is table
+            ]
             for note in notes:
                 where[note] = (row_number, col_number)
-            cells.append(
-                {
-                    "text": _cell_text(cell),
-                    "text_marked": marked(cell),
-                    "colspan": _span(cell, "colspan"),
-                    "rowspan": _span(cell, "rowspan"),
-                    "footnote_ids": [names[note] for note in notes],
-                }
-            )
+            colspan, colspan_stated = _span(cell, "colspan")
+            rowspan, rowspan_stated = _span(cell, "rowspan")
+            entry: dict[str, Any] = {
+                "text": plain_text(cell, drop_footnotes=True, drop_tables=True),
+                "text_marked": marked(cell),
+                "colspan": colspan,
+                "rowspan": rowspan,
+                "footnote_ids": [names[note] for note in notes],
+            }
+            stated = {
+                key: value
+                for key, value in (("colspan", colspan_stated), ("rowspan", rowspan_stated))
+                if value is not None
+            }
+            if stated:
+                entry["spans_as_stated"] = stated
+            cells.append(entry)
         rows.append({"part": holder if holder in _PARTS else "tbody", "cells": cells})
     footnotes = [
         {
@@ -122,17 +182,37 @@ def _one_table(
             "text_marked": marked(note),
             "row": where[note][0] if note in where else None,
             "col": where[note][1] if note in where else None,
+            "where": _where(note, table, parents),
         }
-        for note in table.iter()
-        if _local(note.tag) == "footnote"
+        for note in own
     ]
     return {
         "table_index": index,
-        "caption": plain_text(caption, drop_footnotes=False) if caption is not None else "",
+        "caption": plain_text(caption, drop_footnotes=True) if caption is not None else "",
         "caption_marked": marked(caption) if caption is not None else "",
         "rows": rows,
         "footnotes": footnotes,
     }
+
+
+def _refuse_shared_names(
+    section: ElementTree.Element, names: dict[ElementTree.Element, str]
+) -> None:
+    """A name that points at two footnotes cannot be returned for either."""
+
+    counts: dict[str, int] = {}
+    for name in names.values():
+        counts[name] = counts.get(name, 0) + 1
+    for part in section:
+        if _local(part.tag) not in ("text", "title"):
+            continue
+        for note in part.iter():
+            if _local(note.tag) == "footnote" and counts.get(names[note], 0) > 1:
+                raise ProvenanceValidationFailure(
+                    f"duplicate footnote name {names[note]!r}: two footnotes of this "
+                    "document share it, so neither can be named",
+                    details={"footnote_name": names[note]},
+                )
 
 
 def section_layout(
@@ -148,6 +228,7 @@ def section_layout(
     sections.
     """
 
+    _refuse_shared_names(section, names)
     text = next((c for c in section if _local(c.tag) == "text"), None)
     title = next((c for c in section if _local(c.tag) == "title"), None)
     tables = [] if text is None else [e for e in text.iter() if _local(e.tag) == "table"]

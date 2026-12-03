@@ -226,6 +226,7 @@ def test_whole_path_reaches_a_verified_bundle(tmp_path: Path) -> None:
     # Every check the bundle claims was actually run.
     names = {item["name"] for item in result["verification"]["checks"]}
     assert names == {
+        "bundle_fields",
         "document_identity",
         "raw_metadata",
         "raw_present",

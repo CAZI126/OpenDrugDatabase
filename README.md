@@ -37,6 +37,14 @@ time, and an XML locator. Walk any of it back to the source at any time:
 odd verify --set-id e9481622-7cc6-418a-acb6-c5450daae9b0 --source-version 30
 ```
 
+A written slice (`--artifact slice-<fingerprint>.json`) is verified by rebuilding the
+whole slice from its own `request` and the exact bytes it names (the label, and the
+FDA archive if any), then comparing the whole slice, not a list of fields. Any
+payload shaped like a slice is checked this way whatever kind it states, and a
+kind this ODD does not write fails. A slice written by an older ODD version is
+reported `unverifiable_version`; rebuild it to verify it. A slice that asked for
+FDA rows when no archive was preserved names no archive and never verifies.
+
 ODD does not select a drug, rank a manufacturer, adjudicate a medical claim, or
 guess a missing fact. What it has not confirmed it reports as `UNKNOWN`, and it
 never reports "not found" for a range it did not fully observe.
@@ -340,6 +348,21 @@ python -m pytest tests\enrichment\test_enrichment_execution.py
 CI runs these checks independently on Python 3.12 and never contacts DailyMed.
 
 ## Known limitations
+
+- Verifying a slice proves its content is true to the preserved source. It cannot
+  prove nothing was left out: a slice whose `request` was itself rewritten to ask
+  for less (fewer sections, no FDA rows) verifies if it equals what that smaller
+  request produces.
+- A whole bundle or index is also rebuilt from the preserved bytes and compared:
+  every passage in order, and every field the bytes decide. Fields that record the
+  request rather than the bytes (the term asked for, the lookup URL, candidate
+  selection) are not claimed by verification.
+- In a whole bundle or index, the FDA half (`regulatory_sources`,
+  `regulatory_index`) is still checked row by row only: an added field, a removed or
+  repeated row, or an edited archive detail can verify. Slices are not affected
+  (their FDA half is rebuilt and compared). Tracked as a separate work item.
+- Highlights excerpts (`section/excerpt/highlight/text`) are returned in neither a
+  section's `text` nor its `tables`.
 
 - The parser supports the reviewed common HL7 v3 SPL structures. Multiple `structuredBody`
   elements, DTD/entity declarations, unsupported date forms, archives without exactly one SPL XML

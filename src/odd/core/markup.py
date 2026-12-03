@@ -26,7 +26,7 @@ from xml.etree import ElementTree
 
 __all__ = ["MARKUP_VERSION", "plain_text", "render_marked"]
 
-MARKUP_VERSION = "odd-markup/1.0.0"
+MARKUP_VERSION = "odd-markup/1.1.0"
 
 _BOUNDARY = {
     "br", "caption", "item", "list", "paragraph", "table",
@@ -43,8 +43,14 @@ def _local(tag: object) -> str:
     return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
 
 
-def plain_text(element: ElementTree.Element, *, drop_footnotes: bool) -> str:
-    """§2: characters in order, a space around block elements, whitespace collapsed."""
+def plain_text(
+    element: ElementTree.Element, *, drop_footnotes: bool, drop_tables: bool = False
+) -> str:
+    """§2: characters in order, a space around block elements, whitespace collapsed.
+
+    ``drop_tables`` leaves out every inner ``<table>`` (its content belongs to that
+    table), keeping it as a block boundary.
+    """
 
     pieces: list[str] = []
 
@@ -53,7 +59,9 @@ def plain_text(element: ElementTree.Element, *, drop_footnotes: bool) -> str:
             pieces.append(node.text)
         for child in node:
             name = _local(child.tag)
-            if not (drop_footnotes and name == "footnote"):
+            if drop_tables and name == "table":
+                pieces.append(" ")
+            elif not (drop_footnotes and name == "footnote"):
                 boundary = name in _BOUNDARY
                 if boundary:
                     pieces.append(" ")

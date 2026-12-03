@@ -10,7 +10,7 @@ NS = 'xmlns="urn:hl7-org:v3"'
 def _marked(xml: str, in_table: bool = False) -> str:
     root = ElementTree.fromstring(f"<text {NS}>{xml}</text>")
     names = {
-        e: (e.attrib.get("ID") or f"fn-{i}")
+        e: (e.attrib.get("ID") or f"fn:{i}")
         for i, e in enumerate((e for e in root.iter() if e.tag.endswith("footnote")), start=1)
     }
     return render_marked(
