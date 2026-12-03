@@ -21,7 +21,11 @@ from odd.provenance.canonical import canonical_json_bytes
 from odd.provenance.identifiers import ingredient_id
 
 DEFAULT_UTILIZATION_LIST_ID = "us-top10-2023"
-_RESOURCE_NAMES = {DEFAULT_UTILIZATION_LIST_ID: "resources/us_top10_2023.json"}
+_RESOURCE_NAMES = {
+    DEFAULT_UTILIZATION_LIST_ID: "resources/us_top10_2023.json",
+    # PBI #6 Dev set (ClinCalc DrugStats Top 300 of 2024, CC BY-SA 4.0; see the file).
+    "us-dev30-2024": "resources/us_dev30_2024.json",
+}
 _WHITESPACE = re.compile(r"\s+")
 
 
