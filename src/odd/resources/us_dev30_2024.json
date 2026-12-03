@@ -1,0 +1,166 @@
+{
+  "dataset_name": "ODD #6 Dev set: 30 ingredients drawn at random from ClinCalc DrugStats Top 300 of 2024",
+  "dataset_version": "2024.dev30.1",
+  "jurisdiction": "United States",
+  "license_or_terms_status": "ClinCalc DrugStats data, CC BY-SA 4.0 (attribution: ClinCalc DrugStats Database, MEPS 2014-2024, AHRQ); this derived list is shared under the same licence",
+  "measurement_year": 2024,
+  "metric": "rank_only",
+  "notes": "Ranks are renumbered 1..30 by source rank; the source rank is kept in source_row_identifier. Drawn with drand quicknet round 34503562 (seed 23b209b9be4af64ec370a48739775f98ed0a2b4b2486993490f84bfd77566082). Holdout ingredients are deliberately not included.",
+  "retrieved_at": "2026-12-03T15:56:40Z",
+  "schema_version": "odd-utilization-list/1.0.0",
+  "source_reference": "https://clincalc.com/DrugStats/Top300Drugs.aspx (saved copy sha256 46d213077ab06f4d95a25908b91e25e5dc84552445ef4e538597d928e6447416)",
+  "source_status": "rank_only; counts not used",
+  "utilization_list_id": "us-dev30-2024",
+  "entries": [
+    {
+      "ingredient_name": "hydrochlorothiazide",
+      "rank": 1,
+      "source_row_identifier": "clincalc-top300-2024-rank-18"
+    },
+    {
+      "ingredient_name": "trazodone",
+      "rank": 2,
+      "source_row_identifier": "clincalc-top300-2024-rank-20"
+    },
+    {
+      "ingredient_name": "famotidine",
+      "rank": 3,
+      "source_row_identifier": "clincalc-top300-2024-rank-37"
+    },
+    {
+      "ingredient_name": "oxycodone",
+      "rank": 4,
+      "source_row_identifier": "clincalc-top300-2024-rank-51"
+    },
+    {
+      "ingredient_name": "cholecalciferol",
+      "rank": 5,
+      "source_row_identifier": "clincalc-top300-2024-rank-60"
+    },
+    {
+      "ingredient_name": "azithromycin",
+      "rank": 6,
+      "source_row_identifier": "clincalc-top300-2024-rank-62"
+    },
+    {
+      "ingredient_name": "dulaglutide",
+      "rank": 7,
+      "source_row_identifier": "clincalc-top300-2024-rank-75"
+    },
+    {
+      "ingredient_name": "clonidine",
+      "rank": 8,
+      "source_row_identifier": "clincalc-top300-2024-rank-83"
+    },
+    {
+      "ingredient_name": "topiramate",
+      "rank": 9,
+      "source_row_identifier": "clincalc-top300-2024-rank-87"
+    },
+    {
+      "ingredient_name": "testosterone",
+      "rank": 10,
+      "source_row_identifier": "clincalc-top300-2024-rank-93"
+    },
+    {
+      "ingredient_name": "fenofibrate",
+      "rank": 11,
+      "source_row_identifier": "clincalc-top300-2024-rank-97"
+    },
+    {
+      "ingredient_name": "paroxetine",
+      "rank": 12,
+      "source_row_identifier": "clincalc-top300-2024-rank-99"
+    },
+    {
+      "ingredient_name": "warfarin",
+      "rank": 13,
+      "source_row_identifier": "clincalc-top300-2024-rank-102"
+    },
+    {
+      "ingredient_name": "prednisolone",
+      "rank": 14,
+      "source_row_identifier": "clincalc-top300-2024-rank-114"
+    },
+    {
+      "ingredient_name": "progesterone",
+      "rank": 15,
+      "source_row_identifier": "clincalc-top300-2024-rank-121"
+    },
+    {
+      "ingredient_name": "ketoconazole",
+      "rank": 16,
+      "source_row_identifier": "clincalc-top300-2024-rank-132"
+    },
+    {
+      "ingredient_name": "benzonatate",
+      "rank": 17,
+      "source_row_identifier": "clincalc-top300-2024-rank-136"
+    },
+    {
+      "ingredient_name": "isosorbide",
+      "rank": 18,
+      "source_row_identifier": "clincalc-top300-2024-rank-138"
+    },
+    {
+      "ingredient_name": "desvenlafaxine",
+      "rank": 19,
+      "source_row_identifier": "clincalc-top300-2024-rank-147"
+    },
+    {
+      "ingredient_name": "mupirocin",
+      "rank": 20,
+      "source_row_identifier": "clincalc-top300-2024-rank-154"
+    },
+    {
+      "ingredient_name": "meclizine",
+      "rank": 21,
+      "source_row_identifier": "clincalc-top300-2024-rank-172"
+    },
+    {
+      "ingredient_name": "rimegepant",
+      "rank": 22,
+      "source_row_identifier": "clincalc-top300-2024-rank-175"
+    },
+    {
+      "ingredient_name": "anastrozole",
+      "rank": 23,
+      "source_row_identifier": "clincalc-top300-2024-rank-197"
+    },
+    {
+      "ingredient_name": "melatonin",
+      "rank": 24,
+      "source_row_identifier": "clincalc-top300-2024-rank-198"
+    },
+    {
+      "ingredient_name": "telmisartan",
+      "rank": 25,
+      "source_row_identifier": "clincalc-top300-2024-rank-205"
+    },
+    {
+      "ingredient_name": "lansoprazole",
+      "rank": 26,
+      "source_row_identifier": "clincalc-top300-2024-rank-208"
+    },
+    {
+      "ingredient_name": "terazosin",
+      "rank": 27,
+      "source_row_identifier": "clincalc-top300-2024-rank-222"
+    },
+    {
+      "ingredient_name": "penicillin v",
+      "rank": 28,
+      "source_row_identifier": "clincalc-top300-2024-rank-278"
+    },
+    {
+      "ingredient_name": "olopatadine",
+      "rank": 29,
+      "source_row_identifier": "clincalc-top300-2024-rank-291"
+    },
+    {
+      "ingredient_name": "benzoyl peroxide",
+      "rank": 30,
+      "source_row_identifier": "clincalc-top300-2024-rank-294"
+    }
+  ]
+}
