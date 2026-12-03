@@ -1,0 +1,152 @@
+"""Render SPL content as `text_marked`: plain text that keeps what flat text loses.
+
+`text` flattens a passage: a superscript footnote mark sticks to the number it
+annotates ("200" + "a" -> "200a"), units lose their exponent ("m2"), line
+breaks and list structure vanish, and an image leaves no trace. `text_marked`
+is a second rendering of the same preserved bytes that keeps those things with
+a small, unambiguous markup (odd-markup/1.0.0):
+
+    ^{...}  superscript         _{...}  subscript
+    newline line break / paragraph / list item
+    "- " or "1. " at the start of a line: list item (indented 2 spaces per level)
+    [table: N]  a table of this section (see the section's `tables`)
+    [footnote: ID] / [footnote: ID: ...]  a footnote mark / an out-of-table footnote
+    [image: X]  an image (X = referencedObject)
+
+Source characters that the markup uses (\\ ^ _ { } [ ]) are escaped with a
+backslash, and a source line that would look like a list mark is escaped too.
+`text` and the section hash are never affected.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from xml.etree import ElementTree
+
+__all__ = ["MARKUP_VERSION", "plain_text", "render_marked"]
+
+MARKUP_VERSION = "odd-markup/1.0.0"
+
+_BOUNDARY = {
+    "br", "caption", "item", "list", "paragraph", "table",
+    "tbody", "td", "tfoot", "th", "thead", "tr",
+}
+_ESCAPE = re.compile(r"([\\^_{}\[\]])")
+_WS = re.compile(r"\s+")
+_INDENT = "\x00"
+_BULLET = "\x01"
+_LEAD = re.compile(r"^(- |[0-9]+\. )")
+
+
+def _local(tag: object) -> str:
+    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+
+
+def plain_text(element: ElementTree.Element, *, drop_footnotes: bool) -> str:
+    """§2: characters in order, a space around block elements, whitespace collapsed."""
+
+    pieces: list[str] = []
+
+    def walk(node: ElementTree.Element) -> None:
+        if node.text:
+            pieces.append(node.text)
+        for child in node:
+            name = _local(child.tag)
+            if not (drop_footnotes and name == "footnote"):
+                boundary = name in _BOUNDARY
+                if boundary:
+                    pieces.append(" ")
+                walk(child)
+                if boundary:
+                    pieces.append(" ")
+            if child.tail:
+                pieces.append(child.tail)
+
+    walk(element)
+    return _WS.sub(" ", "".join(pieces)).strip()
+
+
+def _source(value: str | None) -> str:
+    if not value:
+        return ""
+    return _ESCAPE.sub(r"\\\1", _WS.sub(" ", value))
+
+
+def render_marked(
+    element: ElementTree.Element,
+    *,
+    footnote_id: Callable[[ElementTree.Element], str],
+    table_index: Callable[[ElementTree.Element], int | None],
+    in_table: Callable[[ElementTree.Element], bool],
+) -> str:
+    """Render the content of ``element`` (not the element itself) as text_marked."""
+
+    def content(node: ElementTree.Element, depth: int, skip_caption: bool = False) -> str:
+        out = [_source(node.text)]
+        for child in node:
+            if not (skip_caption and _local(child.tag) == "caption"):
+                out.append(one(child, depth))
+            out.append(_source(child.tail))
+        return "".join(out)
+
+    def inline(node: ElementTree.Element, depth: int) -> str:
+        inner = content(node, depth).replace(_INDENT, " ").replace(_BULLET, "")
+        return re.sub(r" {2,}", " ", inner).strip(" ")
+
+    def one(node: ElementTree.Element, depth: int) -> str:
+        name = _local(node.tag)
+        if name in ("sup", "sub"):
+            inner = inline(node, depth)
+            return f"{'^' if name == 'sup' else '_'}{{{inner}}}" if inner else ""
+        if name == "br":
+            return "\n"
+        if name == "paragraph":
+            return "\n" + content(node, depth) + "\n"
+        if name == "list":
+            ordered = node.attrib.get("listType") == "ordered"
+            out = ["\n"]
+            number = 0
+            for child in node:
+                if _local(child.tag) == "item":
+                    number += 1
+                    mark = f"{number}. " if ordered else "- "
+                    caption = next((c for c in child if _local(c.tag) == "caption"), None)
+                    head = (inline(caption, depth + 1) + " ") if caption is not None else ""
+                    out.append(
+                        "\n" + _INDENT * (2 * depth) + _BULLET + mark + head
+                        + content(child, depth + 1, skip_caption=True)
+                    )
+            out.append("\n")
+            return "".join(out)
+        if name == "table":
+            index = table_index(node)
+            if index is None:
+                return content(node, depth)
+            return "\n" + f"[table: {index}]" + "\n"
+        if name == "footnote":
+            ident = footnote_id(node)
+            if in_table(node):
+                return f"[footnote: {ident}]"
+            return f"[footnote: {ident}: " + content(node, depth) + "]"
+        if name == "renderMultiMedia":
+            ref = node.attrib.get("referencedObject")
+            return f"[image: {ref}]" if ref is not None else "[image]"
+        return content(node, depth)
+
+    return _finish(content(element, 0))
+
+
+def _finish(text: str) -> str:
+    text = re.sub(r" {2,}", " ", text)                      # 1. collapse spaces (indent kept)
+    text = re.sub(r" *\n *", "\n", text)                    # 2. no spaces around newlines
+    text = re.sub(r"\n{2,}", "\n", text)                    # 3. one newline
+    text = text.strip(" \n")                                # 4. trim
+    lines = []
+    for line in text.split("\n"):  # 5. escape source lines that look like list marks
+        body = line.lstrip(_INDENT)
+        indent = line[: len(line) - len(body)]
+        if not body.startswith(_BULLET) and _LEAD.match(body):
+            body = "\\" + body
+        lines.append(indent + body)
+    return "\n".join(lines).replace(_INDENT, " ").replace(_BULLET, "")

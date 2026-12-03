@@ -244,6 +244,7 @@ class OddTools:
         }
         return {
             "status": "ok",
+            "markup_version": payload.get("markup_version"),
             "document": self._document_block(stored),
             "requested_section_codes": payload["request"]["requested_section_codes"],
             "requested_section_locators": payload["request"]["requested_section_locators"],
@@ -267,6 +268,8 @@ class OddTools:
                     "section_title": item["section_name"],
                     "content_status": item["content_status"],
                     "text": item["text"],
+                    "text_marked": item.get("text_marked", ""),
+                    "heading_marked": item.get("heading_marked", ""),
                     "tables": item.get("tables", []),
                     "evidence": item["evidence"],
                 }
