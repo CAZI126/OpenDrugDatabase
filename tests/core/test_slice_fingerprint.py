@@ -101,7 +101,7 @@ def test_a_locator_that_matches_nothing_still_names_its_own_request() -> None:
 
 
 def test_the_slice_schema_version_states_the_added_fields() -> None:
-    assert CORE_SLICE_SCHEMA_VERSION == "odd-core-evidence-slice/1.1.0"
+    assert CORE_SLICE_SCHEMA_VERSION == "odd-core-evidence-slice/1.2.0"
 
 
 # -- the reason it matters: two writes must not collide ---------------------

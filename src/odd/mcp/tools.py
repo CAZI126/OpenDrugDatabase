@@ -267,6 +267,7 @@ class OddTools:
                     "section_title": item["section_name"],
                     "content_status": item["content_status"],
                     "text": item["text"],
+                    "tables": item.get("tables", []),
                     "evidence": item["evidence"],
                 }
                 for item in returned

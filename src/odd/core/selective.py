@@ -23,12 +23,14 @@ from typing import Any
 
 from odd.constants import PARSER_VERSION
 from odd.core.evidence import UNKNOWN, relative_to_root
+from odd.core.tables import TABLES_SCHEMA_VERSION, footnote_ids, section_tables
 from odd.models import NormalizedDocument, RawDocument, SourceSection
+from odd.parsers.spl.parser import build_locator_map, parse_document_root
 from odd.provenance.canonical import canonical_json_bytes
 from odd.provenance.hashing import sha256_bytes
 
 CORE_INDEX_SCHEMA_VERSION = "odd-core-index/1.0.0"
-CORE_SLICE_SCHEMA_VERSION = "odd-core-evidence-slice/1.1.0"
+CORE_SLICE_SCHEMA_VERSION = "odd-core-evidence-slice/1.2.0"
 
 COMPLETE = "COMPLETE"
 INCOMPLETE = "INCOMPLETE"
@@ -292,10 +294,14 @@ def build_slice_payload(
             "raw_path": raw_path,
             "raw_metadata_path": relative_to_root(raw.metadata_path, data_root),
         },
-        "label_evidence": [
-            section_payload(section, raw_path=raw_path, raw_sha256=identity.raw_sha256)
-            for section in selected
-        ],
+        "label_evidence": _with_tables(
+            [
+                section_payload(section, raw_path=raw_path, raw_sha256=identity.raw_sha256)
+                for section in selected
+            ],
+            raw,
+        ),
+        "tables_schema_version": TABLES_SCHEMA_VERSION,
         "regulatory_evidence": kept,
         "completeness": {
             "section_index": COMPLETE,
@@ -323,6 +329,31 @@ def build_slice_payload(
             },
         },
     }
+
+
+def _with_tables(items: list[dict[str, Any]], raw: RawDocument) -> list[dict[str, Any]]:
+    """Add each returned section's tables, read again from the preserved bytes.
+
+    The bytes are checked against the recorded digest before they are read, so
+    the rows and cells come from exactly the document the slice names. ``text``
+    is left exactly as it was.
+    """
+
+    if not items:
+        return items
+    root = parse_document_root(
+        Path(raw.label_path).read_bytes(), expected_raw_sha256=raw.identity.raw_sha256
+    )
+    locators = build_locator_map(root)
+    by_locator = {value: element for element, value in locators.items()}
+    parents = {child: parent for parent in root.iter() for child in parent}
+    names = footnote_ids(root)
+    for item in items:
+        element = by_locator.get(item["evidence"]["xml_locator"])
+        item["tables"] = (
+            section_tables(element, parents=parents, names=names) if element is not None else []
+        )
+    return items
 
 
 def _regulatory_completeness(regulatory_sources: list[dict[str, Any]]) -> str:
