@@ -26,7 +26,7 @@ from typing import Any
 from xml.etree import ElementTree
 
 from odd.connectors.dailymed.client import DailyMedConnector
-from odd.constants import CORE_NO_SELECTION_RULE_VERSION
+from odd.constants import CORE_EVIDENCE_SCHEMA_VERSION, CORE_NO_SELECTION_RULE_VERSION
 from odd.core.drugsfda import (
     ApplicationReference,
     ArchiveSnapshot,
@@ -46,9 +46,7 @@ from odd.core.evidence import (
 )
 from odd.core.locator import resolve_locator
 from odd.core.lookup import paged_lookup
-from odd.constants import CORE_EVIDENCE_SCHEMA_VERSION
 from odd.core.markup import MARKUP_VERSION
-from odd.core.tables import TABLES_SCHEMA_VERSION
 from odd.core.selective import (
     CORE_INDEX_SCHEMA_VERSION,
     CORE_SLICE_SCHEMA_VERSION,
@@ -57,6 +55,7 @@ from odd.core.selective import (
     index_view,
     slice_fingerprint,
 )
+from odd.core.tables import TABLES_SCHEMA_VERSION
 from odd.errors import ODDError, ProvenanceValidationFailure, SourceNotFound
 from odd.models import (
     CandidateLookup,
@@ -632,6 +631,7 @@ class CorePipeline:
         up as an answer.
         """
 
+        snapshot: ArchiveSnapshot | None
         if archive_raw_path is not None:
             # Re-building something already cited: read exactly the archive it
             # names, never whichever one happens to be newest now.
@@ -729,6 +729,7 @@ class CorePipeline:
         try:
             set_id = str((source.get("official_document_id") or {}).get("value"))
             version = str((source.get("document_version") or {}).get("value"))
+            context: tuple[tuple[str, ...], ...]
             if is_index:
                 rebuilt = type(self).extract(
                     self, set_id, version, index_only=True, offline=True, write=False
@@ -758,9 +759,11 @@ class CorePipeline:
                     ("regulatory_sources",),
                 )
             for path in context:
-                given, into = payload, rebuilt
+                given: Any = payload
+                into: Any = rebuilt
                 for key in path[:-1]:
-                    given, into = given.get(key), into.get(key)
+                    given = given.get(key) if isinstance(given, dict) else None
+                    into = into.get(key) if isinstance(into, dict) else None
                 if isinstance(given, dict) and isinstance(into, dict) and path[-1] in given:
                     into[path[-1]] = given[path[-1]]
             differing = sorted(
@@ -809,7 +812,9 @@ class CorePipeline:
             "tables_schema_version": TABLES_SCHEMA_VERSION,
             "markup_version": MARKUP_VERSION,
         }
-        stale = {key: payload.get(key) for key, value in expected.items() if payload.get(key) != value}
+        stale = {
+            key: payload.get(key) for key, value in expected.items() if payload.get(key) != value
+        }
         checks.append(
             Check(
                 "slice_version",
@@ -825,7 +830,8 @@ class CorePipeline:
         completeness = payload.get("completeness")
         request_ok, request_note = False, "slice request or label source is malformed"
         archive_path: str | None = None
-        if isinstance(request, dict) and isinstance(source, dict) and isinstance(completeness, dict):
+        well_formed = all(isinstance(part, dict) for part in (request, source, completeness))
+        if well_formed and isinstance(request, dict) and isinstance(source, dict):
             set_id = request.get("set_id")
             version = request.get("source_version")
             named_id = (source.get("official_document_id") or {}).get("value")
@@ -859,7 +865,10 @@ class CorePipeline:
                 else:
                     archive_path = str(named.get("raw_path", ""))
                     cited = {
-                        (str(row.get("archive", {}).get("raw_path")), str(row.get("archive", {}).get("raw_sha256")))
+                        (
+                            str(row.get("archive", {}).get("raw_path")),
+                            str(row.get("archive", {}).get("raw_sha256")),
+                        )
                         for row in (rows if isinstance(rows, list) else [])
                         if isinstance(row, dict)
                     }
@@ -870,7 +879,8 @@ class CorePipeline:
                         )
                     else:
                         try:
-                            actual = sha256_bytes(self._resolve_inside_root(archive_path).read_bytes())
+                            archive_file = self._resolve_inside_root(archive_path)
+                            actual = sha256_bytes(archive_file.read_bytes())
                         except (ProvenanceValidationFailure, OSError):
                             actual = None
                         source_ok = actual == pair[1]
@@ -887,7 +897,7 @@ class CorePipeline:
         else:
             source_ok, source_note = False, "slice request is malformed"
         checks.append(Check("slice_regulatory_source", source_ok, source_note))
-        if not (checks[0].ok and request_ok and source_ok):
+        if not (isinstance(request, dict) and checks[0].ok and request_ok and source_ok):
             checks.append(Check("slice_recomputed", False, "not attempted"))
             return checks
         try:

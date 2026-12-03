@@ -104,7 +104,9 @@ def _rows(table: ElementTree.Element) -> list[ElementTree.Element]:
     return found
 
 
-def _owner(node: ElementTree.Element, parents: dict[ElementTree.Element, ElementTree.Element]):
+def _owner(
+    node: ElementTree.Element, parents: dict[ElementTree.Element, ElementTree.Element]
+) -> ElementTree.Element | None:
     """The nearest ``<table>`` above ``node``: the only table that holds it."""
 
     while node in parents:
@@ -264,4 +266,7 @@ def section_tables(
 ) -> list[dict[str, Any]]:
     """Every ``<table>`` under the section's own ``<text>`` (see ``section_layout``)."""
 
-    return section_layout(section, parents=parents, names=names)["tables"]
+    tables: list[dict[str, Any]] = section_layout(section, parents=parents, names=names)[
+        "tables"
+    ]
+    return tables

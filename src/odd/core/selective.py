@@ -24,8 +24,8 @@ from typing import Any
 from odd.constants import PARSER_VERSION
 from odd.core.evidence import UNKNOWN, relative_to_root
 from odd.core.markup import MARKUP_VERSION
-from odd.errors import ProvenanceValidationFailure
 from odd.core.tables import TABLES_SCHEMA_VERSION, footnote_ids, section_layout
+from odd.errors import ProvenanceValidationFailure
 from odd.models import NormalizedDocument, RawDocument, SourceSection
 from odd.parsers.spl.parser import build_locator_map, parse_document_root
 from odd.provenance.canonical import canonical_json_bytes
