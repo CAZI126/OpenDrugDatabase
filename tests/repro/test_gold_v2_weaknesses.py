@@ -1,11 +1,10 @@
-"""Reproductions of the three weaknesses Gold V2 exposed (investigation only, no fix).
+"""Reproductions of the three weaknesses Gold V2 exposed, kept as regression tests.
 
 Each test reproduces one failure on material that is NOT a Gold V2 case (the
 Eliquis fixtures already in this repository; apixaban is not one of the ten Gold
-V2 ingredients). Each is marked ``xfail(strict=True)``: today it fails, which is
-the recorded failure; once a fix lands it starts passing, strict mode turns that
-into an error, and the marker must be removed in the same change. The pass
-criteria (物差し) were written before any fix, in
+V2 ingredients). Each was first committed as ``xfail(strict=True)`` -- failing,
+which recorded the failure (commit 189d488) -- and the marker was removed when
+its fix landed. The pass criteria (物差し) were written before any fix, in
 ``docs/repro/GOLD_V2_WEAKNESSES.md``.
 
 Offline: no network, fixtures only.
@@ -17,8 +16,6 @@ import json
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
-
-import pytest
 
 from odd.catalog import build_document_catalog
 from odd.core.direct import fetch_by_set_id
