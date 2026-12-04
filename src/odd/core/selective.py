@@ -24,7 +24,12 @@ from typing import Any
 from odd.constants import PARSER_VERSION
 from odd.core.evidence import UNKNOWN, relative_to_root
 from odd.core.markup import MARKUP_VERSION
-from odd.core.tables import TABLES_SCHEMA_VERSION, footnote_ids, section_layout
+from odd.core.tables import (
+    TABLES_SCHEMA_VERSION,
+    footnote_ids,
+    section_highlights,
+    section_layout,
+)
 from odd.errors import ProvenanceValidationFailure
 from odd.models import NormalizedDocument, RawDocument, SourceSection
 from odd.parsers.spl.parser import build_locator_map, parse_document_root
@@ -32,7 +37,7 @@ from odd.provenance.canonical import canonical_json_bytes
 from odd.provenance.hashing import sha256_bytes
 
 CORE_INDEX_SCHEMA_VERSION = "odd-core-index/1.0.0"
-CORE_SLICE_SCHEMA_VERSION = "odd-core-evidence-slice/1.4.0"
+CORE_SLICE_SCHEMA_VERSION = "odd-core-evidence-slice/1.5.0"
 
 COMPLETE = "COMPLETE"
 INCOMPLETE = "INCOMPLETE"
@@ -375,6 +380,8 @@ def _with_tables(items: list[dict[str, Any]], raw: RawDocument) -> list[dict[str
         item["tables"] = layout["tables"]
         item["text_marked"] = layout["text_marked"]
         item["heading_marked"] = layout["heading_marked"]
+        # Highlights sit outside <text>: returned beside it, never dropped silently.
+        item["highlights"] = section_highlights(element, locators=locators, names=names)
     return items
 
 

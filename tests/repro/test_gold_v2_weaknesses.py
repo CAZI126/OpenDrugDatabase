@@ -54,7 +54,6 @@ def _flat(element: ElementTree.Element) -> str:
 # R1 -- S1-02 type (retrieval). The index shows a codeless section as
 # section_code "UNKNOWN". A client that asks for that code, as the Gold V1 run
 # did, gets section_codes_not_found and nothing that leads it to the locator.
-@pytest.mark.xfail(strict=True, reason="R1: asking for the code 'UNKNOWN' is a dead end")
 def test_r1_asking_for_the_unknown_code_points_to_the_codeless_sections(
     tmp_path: Path,
 ) -> None:
@@ -77,7 +76,6 @@ def test_r1_asking_for_the_unknown_code_points_to_the_codeless_sections(
 # flattened, rows joined by the same single space as cells. That is the shape
 # the AI dropped rows from. `tables` keeps the rows, but nothing in the section
 # itself tells the reader that `text` is not the place to read rows from.
-@pytest.mark.xfail(strict=True, reason="R2: table rows are flattened in text with no in-band warning")
 def test_r2_a_table_section_says_its_text_flattens_the_rows(tmp_path: Path) -> None:
     result = _whole_document(_tools(tmp_path, V29_XML.read_bytes()))
     with_tables = [s for s in result["sections"] if s["tables"]]
@@ -99,7 +97,13 @@ def test_r2_a_table_section_says_its_text_flattens_the_rows(tmp_path: Path) -> N
 # somewhere in a whole-document slice. Today none of the 9 comes back as written;
 # only the opening words of the boxed-warning one appear, because the body
 # section repeats them.
-@pytest.mark.xfail(strict=True, reason="R3: Highlights excerpts are silently dropped")
+#
+# 2026-12-04, after the fix: all 9 come back in `highlights` and match the source
+# character for character once whitespace is ignored, but 7 differ in spacing:
+# ODD puts a space at every block boundary ("EVENTS(B)" -> "EVENTS (B)"), as it
+# does in every `text`. The yardstick compares spacing too, so it still fails.
+# The yardstick is not changed without the PO; until then this stays xfail.
+@pytest.mark.xfail(strict=True, reason="R3: yardstick vs ODD's spacing rule, PO decision pending")
 def test_r3_every_highlights_excerpt_reaches_the_caller(tmp_path: Path) -> None:
     xml = V29_XML.read_bytes()
     excerpts = [_flat(e) for e in ElementTree.fromstring(xml).iter(f"{HL7}excerpt")]
