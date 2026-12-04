@@ -361,8 +361,10 @@ CI runs these checks independently on Python 3.12 and never contacts DailyMed.
   `regulatory_index`) is still checked row by row only: an added field, a removed or
   repeated row, or an edited archive detail can verify. Slices are not affected
   (their FDA half is rebuilt and compared). Tracked as a separate work item.
-- Highlights excerpts (`section/excerpt/highlight/text`) are returned in neither a
-  section's `text` nor its `tables`.
+- Highlights excerpts (`section/excerpt`) are returned in a section's
+  `highlights`, outside its `text` and its hash. Other content outside `<text>`
+  (figure captions in `observationMedia`, `subject`) is still not returned; see
+  the tracker item on Highlights.
 
 - The parser supports the reviewed common HL7 v3 SPL structures. Multiple `structuredBody`
   elements, DTD/entity declarations, unsupported date forms, archives without exactly one SPL XML

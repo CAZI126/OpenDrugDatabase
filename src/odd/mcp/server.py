@@ -99,7 +99,10 @@ TOOL_DEFINITIONS: list[types.Tool] = [
             "the two is required. Supply application_number to also "
             "return what an already-preserved Drugs@FDA archive states about that "
             "exact application; with no archive preserved the FDA half comes back "
-            "as NOT_PRESERVED, which is not the same as NOT_FOUND."
+            "as NOT_PRESERVED, which is not the same as NOT_FOUND. When "
+            "text_flattens_tables is true, `text` runs table rows together: read "
+            "every row from `tables`, not from `text`. A section's Highlights "
+            "excerpts come back in `highlights`."
         ),
         inputSchema={
             "type": "object",

@@ -242,8 +242,23 @@ class OddTools:
             and item["section_code"] not in wanted_codes
             and item["evidence"]["xml_locator"] not in wanted_locators
         }
+        # "UNKNOWN" is how the index shows a section that states no code; it is
+        # not a code. Asked for as one, it matches nothing -- so say where those
+        # sections are rather than leave the caller at a dead end (Gold V1 S1-02).
+        codeless_hint: dict[str, Any] = {}
+        if any(code.casefold() == UNRESOLVED.casefold() for code in codes):
+            codeless_hint["codeless_section_locators"] = [
+                entry["evidence_locator"]
+                for entry in self.get_section_index(set_id, source_version)["sections"]
+                if entry["section_code"] == UNRESOLVED
+            ]
+            codeless_hint["codeless_note"] = (
+                "'UNKNOWN' is not a section code: it marks sections that state none. "
+                "Name those sections by section_locators instead."
+            )
         return {
             "status": "ok",
+            **codeless_hint,
             "markup_version": payload.get("markup_version"),
             "document": self._document_block(stored),
             "requested_section_codes": payload["request"]["requested_section_codes"],
@@ -271,6 +286,10 @@ class OddTools:
                     "text_marked": item.get("text_marked", ""),
                     "heading_marked": item.get("heading_marked", ""),
                     "tables": item.get("tables", []),
+                    # `text` runs table rows together with the same space that
+                    # separates cells; read rows from `tables` (Gold V1 S1-09).
+                    "text_flattens_tables": bool(item.get("tables")),
+                    "highlights": item.get("highlights", []),
                     "evidence": item["evidence"],
                 }
                 for item in returned

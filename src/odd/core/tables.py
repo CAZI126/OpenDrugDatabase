@@ -22,7 +22,13 @@ from xml.etree import ElementTree
 from odd.core.markup import plain_text, render_marked
 from odd.errors import ProvenanceValidationFailure
 
-__all__ = ["TABLES_SCHEMA_VERSION", "footnote_ids", "section_layout", "section_tables"]
+__all__ = [
+    "TABLES_SCHEMA_VERSION",
+    "footnote_ids",
+    "section_highlights",
+    "section_layout",
+    "section_tables",
+]
 
 TABLES_SCHEMA_VERSION = "odd-section-tables/1.2.0"
 
@@ -256,6 +262,42 @@ def section_layout(
         "heading_marked": marked(title) if title is not None else "",
         "tables": [_one_table(t, i, parents, names, marked) for i, t in enumerate(tables)],
     }
+
+
+def section_highlights(
+    section: ElementTree.Element,
+    *,
+    locators: dict[ElementTree.Element, str],
+    names: dict[ElementTree.Element, str],
+) -> list[dict[str, Any]]:
+    """The section's own Highlights excerpts, each with its position, in order.
+
+    An ``<excerpt>`` is a direct child of the section, outside ``<text>``, so it is
+    in neither ``text`` nor ``tables`` and never in the section hash. It is
+    returned here, next to them, so it is not dropped silently. Excerpts of child
+    sections belong to those sections.
+    """
+
+    def no_table(_node: ElementTree.Element) -> int | None:
+        return None  # a table inside an excerpt is rendered in place, not indexed
+
+    def not_in_table(_node: ElementTree.Element) -> bool:
+        return False
+
+    return [
+        {
+            "xml_locator": locators[excerpt],
+            "text": plain_text(excerpt, drop_footnotes=False),
+            "text_marked": render_marked(
+                excerpt,
+                footnote_id=lambda n: names[n],
+                table_index=no_table,
+                in_table=not_in_table,
+            ),
+        }
+        for excerpt in section
+        if _local(excerpt.tag) == "excerpt"
+    ]
 
 
 def section_tables(

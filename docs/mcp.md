@@ -132,17 +132,25 @@ Read only the sections you named.
 | input | type | required |
 | --- | --- | --- |
 | `set_id` | string | yes |
-| `section_codes` | array of string | yes |
+| `section_codes` | array of string | at least one of the two |
+| `section_locators` | array of string | at least one of the two |
 | `application_number` | string | no |
 | `source_version` | string | only when several versions are preserved |
 
-Section codes are matched **exactly**. A parent section is never widened to its
-subsections, so `subsections_added_implicitly` is `false` and
+Section codes and locators are matched **exactly**. A parent section is never
+widened to its subsections, so `subsections_added_implicitly` is `false` and
 `unexpected_section_codes` is empty. A code the document does not state appears
 in `section_codes_not_found` and is never fabricated.
 
-Each returned section carries `section_code`, `section_title`, `text`, and an
-`evidence` block with `xml_locator`, `section_sha256`, `text_sha256`, `raw_path`,
+A section that states no `<code>` is shown in the index as `section_code:
+"UNKNOWN"`. That is not a code: name the section by its `evidence_locator` in
+`section_locators`. Asking for the code `UNKNOWN` returns nothing for it, plus
+`codeless_section_locators` listing every such section's locator.
+
+Each returned section carries `section_code`, `section_title`, `text`, `tables`,
+`highlights` (the section's Highlights excerpts, each with its `xml_locator`),
+`text_flattens_tables` (true when `text` runs table rows together; read rows
+from `tables`), and an `evidence` block with `xml_locator`, `section_sha256`, `text_sha256`, `raw_path`,
 and `raw_sha256`. The `document` block carries the source URL, version, effective
 date, publisher, jurisdiction, and raw digest.
 
