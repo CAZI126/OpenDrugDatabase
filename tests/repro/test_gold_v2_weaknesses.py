@@ -102,13 +102,19 @@ def test_r2_a_table_section_says_its_text_flattens_the_rows(tmp_path: Path) -> N
 # character for character once whitespace is ignored, but 7 differ in spacing:
 # ODD puts a space at every block boundary ("EVENTS(B)" -> "EVENTS (B)"), as it
 # does in every `text`. The yardstick compares spacing too, so it still fails.
-# The yardstick is not changed without the PO; until then this stays xfail.
-@pytest.mark.xfail(strict=True, reason="R3: yardstick vs ODD's spacing rule, PO decision pending")
+# The yardstick is not changed without the PO.
+#
+# 2026-12-04 14:00, PO approved: the yardstick becomes "the same characters once
+# whitespace is ignored". The first yardstick (whitespace included) and why it
+# was changed are kept in docs/repro/GOLD_V2_WEAKNESSES.md.
 def test_r3_every_highlights_excerpt_reaches_the_caller(tmp_path: Path) -> None:
     xml = V29_XML.read_bytes()
     excerpts = [_flat(e) for e in ElementTree.fromstring(xml).iter(f"{HL7}excerpt")]
     assert len(excerpts) == 9
 
-    said = " ".join(json.dumps(_whole_document(_tools(tmp_path, xml)), ensure_ascii=False).split())
-    dropped = [text[:60] for text in excerpts if text not in said]
+    def bare(value: str) -> str:
+        return "".join(value.split())
+
+    said = bare(json.dumps(_whole_document(_tools(tmp_path, xml)), ensure_ascii=False))
+    dropped = [text[:60] for text in excerpts if bare(text) not in said]
     assert dropped == [], f"{len(dropped)} of {len(excerpts)} excerpts dropped: {dropped}"
