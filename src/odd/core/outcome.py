@@ -51,8 +51,6 @@ ERROR_OUTCOMES: dict[ErrorCategory, TransportOutcome] = {
     ErrorCategory.ENRICHMENT_ARTIFACT_CONFLICT: TransportOutcome.FAIL,
 }
 
-INDEX_ARTIFACT = "index.json"
-
 # Rule 2: results that are not errors, per command.
 _STATUS_OUTCOMES: dict[tuple[str, str], TransportOutcome] = {
     ("fetch", "fetched"): TransportOutcome.TRANSPORT_ONLY,
@@ -81,7 +79,7 @@ def outcome_for_result(
     *,
     set_id_pinned: bool = False,
     version_pinned: bool = False,
-    artifact: str | None = None,
+    is_index: bool = False,
 ) -> TransportOutcome:
     """Rules 2 and 3. A command or status not in the table is FAIL."""
 
@@ -93,8 +91,9 @@ def outcome_for_result(
     if command == "run" and not (set_id_pinned and version_pinned):
         # Rule 3 (A6): DailyMed chose the document or the version. Never SUCCESS.
         return TransportOutcome.TRANSPORT_ONLY
-    if command == "verify" and (not version_pinned or artifact == INDEX_ARTIFACT):
+    if command == "verify" and (not version_pinned or is_index):
         # Table v2: verifying cannot upgrade a latest-mode result, and an index
         # has no passages to verify (``run --index-only`` is TRANSPORT_ONLY too).
+        # "Index" is decided by the loaded content, never by the file name typed.
         return TransportOutcome.TRANSPORT_ONLY
     return outcome

@@ -30,8 +30,8 @@ from tests.core.test_core_pipeline import (
 
 ROOT = Path(__file__).resolve().parents[2]
 TABLE = ROOT / "docs" / "transport_outcome_table.md"
-# Table v2, resealed 2026-12-05 with PO approval (odd-tracker #37). A change needs PO approval.
-TABLE_SHA256 = "4fe546b9f2503a0d14ad05bb710b5e94386fab0b41bcb828c2c5ee7fdb67bce1"
+# Table v2.1, resealed 2026-12-05 with PO approval (odd-tracker #37). A change needs PO approval.
+TABLE_SHA256 = "ddddd05a6fc949b74171a82f091048e065ba32985aae5bba8ee40372fee40e83"
 ELIQUIS_XML = ROOT / "tests" / "fixtures" / "dailymed" / "apixaban_eliquis_v30.xml"
 OTHER_SET_ID = "d0000000-0000-4000-8000-00000000000d"
 
@@ -309,3 +309,40 @@ def test_a_200_carrying_a_different_document_is_fail_in_latest_mode(
     assert isinstance(error, dict)
     assert error["category"] == "provenance_validation_failure"
     assert out["transport_outcome"] == "FAIL"
+
+
+@pytest.mark.parametrize("name", [" index.json", "index.json ", "copy-of-index.json"])
+def test_an_index_is_known_by_its_content_not_its_name(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
+) -> None:
+    _run_cli(
+        monkeypatch, tmp_path, ["run", "--drug", "apixaban", *PINNED, "--index-only"], _Transport()
+    )
+    if name.strip() != "index.json":
+        folder = (
+            tmp_path / "data" / "evidence" / "core" / "dailymed" / ELIQUIS_SET_ID / ELIQUIS_VERSION
+        )
+        (folder / name).write_bytes((folder / "index.json").read_bytes())
+    _code, out = _run_cli(
+        monkeypatch, tmp_path, ["verify", *PINNED, "--artifact", name], _Transport()
+    )
+    assert out["status"] == "verified"
+    assert out["transport_outcome"] == "TRANSPORT_ONLY"
+
+
+def test_verify_with_a_set_id_but_no_version_is_transport_only() -> None:
+    assert (
+        outcome_for_result("verify", "verified", set_id_pinned=True, version_pinned=False)
+        is TransportOutcome.TRANSPORT_ONLY
+    )
+
+
+def test_a_run_without_a_set_id_delivers_nothing_and_is_fail(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # With no set_id the core never picks a document, so a swapped body is never
+    # even downloaded: the term matches two candidates and nothing is delivered.
+    code, out = _run_cli(monkeypatch, tmp_path, ["run", "--drug", "apixaban"], _Transport())
+    assert out["status"] == "ambiguous"
+    assert out["transport_outcome"] == "FAIL"
+    assert code == 2

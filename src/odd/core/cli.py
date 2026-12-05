@@ -18,6 +18,7 @@ from odd.catalog import CatalogError, build_document_catalog, verify_document_ca
 from odd.core.batch import read_manifest, read_set_id_file, run_batch
 from odd.core.outcome import TransportOutcome, outcome_for_error, outcome_for_result
 from odd.core.pipeline import CorePipeline
+from odd.core.selective import CORE_INDEX_SCHEMA_VERSION
 from odd.errors import ODDError
 from odd.provenance.canonical import canonical_json_bytes
 
@@ -240,7 +241,7 @@ def main(argv: Sequence[str] | None = None, stream: TextIO | None = None) -> int
             stream,
         )
         return 1
-    if arguments.command not in _NO_OUTCOME_COMMANDS:
+    if arguments.command not in _NO_OUTCOME_COMMANDS and "transport_outcome" not in payload:
         payload = {**payload, "transport_outcome": _result_outcome(arguments, payload).value}
     _emit(payload if arguments.print_evidence else _summarize(payload), stream)
     return code
@@ -256,7 +257,6 @@ def _result_outcome(arguments: argparse.Namespace, payload: dict[str, Any]) -> T
         str(payload.get("status", "")),
         set_id_pinned=getattr(arguments, "set_id", None) is not None,
         version_pinned=getattr(arguments, "source_version", None) is not None,
-        artifact=getattr(arguments, "artifact", None),
     )
 
 
@@ -330,10 +330,20 @@ def _dispatch(
             arguments.set_id, arguments.source_version, file_name=arguments.artifact
         )
         report = pipeline.verify(evidence.payload)
+        status = "verified" if report.ok else "verification_failed"
         return (
             {
                 "evidence_path": str(evidence.path),
-                "status": "verified" if report.ok else "verification_failed",
+                "status": status,
+                # Decided here, from what was loaded: an index is known by its
+                # schema, not by the name the caller typed (table v2).
+                "transport_outcome": outcome_for_result(
+                    "verify",
+                    status,
+                    set_id_pinned=True,
+                    version_pinned=arguments.source_version is not None,
+                    is_index=evidence.payload.get("schema_version") == CORE_INDEX_SCHEMA_VERSION,
+                ).value,
                 "verification": report.as_dict(),
             },
             0 if report.ok else 1,
