@@ -1,6 +1,6 @@
 """One trust word for every core result (PBI #37, A5 + A6).
 
-The table this module implements is sealed in ``docs/transport_outcome_table.md``.
+The table this module implements is sealed in ``docs/transport_outcome_table.md`` (v2).
 Change both together, and only with PO approval.
 """
 
@@ -51,6 +51,8 @@ ERROR_OUTCOMES: dict[ErrorCategory, TransportOutcome] = {
     ErrorCategory.ENRICHMENT_ARTIFACT_CONFLICT: TransportOutcome.FAIL,
 }
 
+INDEX_ARTIFACT = "index.json"
+
 # Rule 2: results that are not errors, per command.
 _STATUS_OUTCOMES: dict[tuple[str, str], TransportOutcome] = {
     ("fetch", "fetched"): TransportOutcome.TRANSPORT_ONLY,
@@ -79,17 +81,20 @@ def outcome_for_result(
     *,
     set_id_pinned: bool = False,
     version_pinned: bool = False,
+    artifact: str | None = None,
 ) -> TransportOutcome:
     """Rules 2 and 3. A command or status not in the table is FAIL."""
 
     if command == "extract":
         return TransportOutcome.TRANSPORT_ONLY
     outcome = _STATUS_OUTCOMES.get((command, status), TransportOutcome.FAIL)
-    if (
-        command == "run"
-        and outcome is TransportOutcome.SUCCESS
-        and not (set_id_pinned and version_pinned)
-    ):
+    if outcome is not TransportOutcome.SUCCESS:
+        return outcome
+    if command == "run" and not (set_id_pinned and version_pinned):
         # Rule 3 (A6): DailyMed chose the document or the version. Never SUCCESS.
+        return TransportOutcome.TRANSPORT_ONLY
+    if command == "verify" and (not version_pinned or artifact == INDEX_ARTIFACT):
+        # Table v2: verifying cannot upgrade a latest-mode result, and an index
+        # has no passages to verify (``run --index-only`` is TRANSPORT_ONLY too).
         return TransportOutcome.TRANSPORT_ONLY
     return outcome

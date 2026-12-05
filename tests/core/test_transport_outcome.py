@@ -30,8 +30,8 @@ from tests.core.test_core_pipeline import (
 
 ROOT = Path(__file__).resolve().parents[2]
 TABLE = ROOT / "docs" / "transport_outcome_table.md"
-# Sealed 2026-12-05 before implementation (odd-tracker #37). A change needs PO approval.
-TABLE_SHA256 = "b87a27828b2400c65be6ec55c5acb6de9603e0b90f9449fc931d0a45c178d64b"
+# Table v2, resealed 2026-12-05 with PO approval (odd-tracker #37). A change needs PO approval.
+TABLE_SHA256 = "4fe546b9f2503a0d14ad05bb710b5e94386fab0b41bcb828c2c5ee7fdb67bce1"
 ELIQUIS_XML = ROOT / "tests" / "fixtures" / "dailymed" / "apixaban_eliquis_v30.xml"
 OTHER_SET_ID = "d0000000-0000-4000-8000-00000000000d"
 
@@ -64,6 +64,7 @@ def test_the_document_names_every_error_category() -> None:
         ("fetch", "unknown", False, TransportOutcome.FAIL),
         ("extract", "extracted", True, TransportOutcome.TRANSPORT_ONLY),
         ("verify", "verified", True, TransportOutcome.SUCCESS),
+        ("verify", "verified", False, TransportOutcome.TRANSPORT_ONLY),
         ("verify", "verification_failed", True, TransportOutcome.FAIL),
         ("run", "verified", True, TransportOutcome.SUCCESS),
         ("run", "verified", False, TransportOutcome.TRANSPORT_ONLY),
@@ -221,6 +222,8 @@ def test_an_exhausted_429_is_fail(monkeypatch: pytest.MonkeyPatch, tmp_path: Pat
     error = out["error"]
     assert isinstance(error, dict)
     assert error["category"] == "network_failure"
+    # The retries were really used up: one first try plus DEFAULT_MAX_RETRIES (2).
+    assert len(error["details"]["attempts"]) == 3
     assert out["transport_outcome"] == "FAIL"
 
 
@@ -247,4 +250,62 @@ def test_a_blank_lookup_term_is_fail(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     error = out["error"]
     assert isinstance(error, dict)
     assert error["category"] == "malformed_metadata"
+    assert out["transport_outcome"] == "FAIL"
+
+
+def test_verify_of_an_index_is_transport_only(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _run_cli(
+        monkeypatch, tmp_path, ["run", "--drug", "apixaban", *PINNED, "--index-only"], _Transport()
+    )
+    _code, out = _run_cli(
+        monkeypatch, tmp_path, ["verify", *PINNED, "--artifact", "index.json"], _Transport()
+    )
+    assert out["status"] == "verified"
+    assert out["transport_outcome"] == "TRANSPORT_ONLY"
+
+
+def test_latest_mode_then_verify_without_a_version_stays_transport_only(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _code, first = _run_cli(
+        monkeypatch,
+        tmp_path,
+        ["run", "--drug", "apixaban", "--set-id", ELIQUIS_SET_ID],
+        _Transport(),
+    )
+    assert first["transport_outcome"] == "TRANSPORT_ONLY"
+    _code, out = _run_cli(
+        monkeypatch, tmp_path, ["verify", "--set-id", ELIQUIS_SET_ID], _Transport()
+    )
+    assert out["status"] == "verified"
+    assert out["transport_outcome"] == "TRANSPORT_ONLY"
+
+
+def test_verify_with_a_pinned_version_is_success(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _run_cli(monkeypatch, tmp_path, ["run", "--drug", "apixaban", *PINNED], _Transport())
+    _code, out = _run_cli(monkeypatch, tmp_path, ["verify", *PINNED], _Transport())
+    assert out["status"] == "verified"
+    assert out["transport_outcome"] == "SUCCESS"
+
+
+def test_a_200_carrying_a_different_document_is_fail_in_latest_mode(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    other = ELIQUIS_XML.read_bytes().replace(
+        f'<setId root="{ELIQUIS_SET_ID}"'.encode(), f'<setId root="{OTHER_SET_ID}"'.encode()
+    )
+    code, out = _run_cli(
+        monkeypatch,
+        tmp_path,
+        ["run", "--drug", "apixaban", "--set-id", ELIQUIS_SET_ID],
+        _Transport(xml_body=other),
+    )
+    assert code == 1
+    error = out["error"]
+    assert isinstance(error, dict)
+    assert error["category"] == "provenance_validation_failure"
     assert out["transport_outcome"] == "FAIL"

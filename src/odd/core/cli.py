@@ -256,6 +256,7 @@ def _result_outcome(arguments: argparse.Namespace, payload: dict[str, Any]) -> T
         str(payload.get("status", "")),
         set_id_pinned=getattr(arguments, "set_id", None) is not None,
         version_pinned=getattr(arguments, "source_version", None) is not None,
+        artifact=getattr(arguments, "artifact", None),
     )
 
 
