@@ -1,0 +1,73 @@
+# Transport outcome table (PBI #37, A5 + A6)
+
+Sealed before implementation on 2026-12-05. Changing this table needs PO approval and a new seal.
+
+ODD reports one of three outcomes for every core command result:
+
+- **SUCCESS**: retrieval and every verification check passed, for a document the caller pinned by set_id and source version.
+- **TRANSPORT_ONLY**: bytes were delivered and preserved, but not every identity or verification check has passed.
+- **FAIL**: do not use the result.
+
+## Rule 1: every error is FAIL
+
+Any `ODDError` (all 29 categories below) makes the outcome FAIL. No error category is ever SUCCESS or TRANSPORT_ONLY.
+A new category without a row here makes the test suite fail.
+
+| Error category | Outcome |
+|---|---|
+| `network_failure` | FAIL |
+| `ambiguous_source_selection` | FAIL |
+| `source_not_found` | FAIL |
+| `malformed_metadata` | FAIL |
+| `malformed_xml` | FAIL |
+| `malformed_archive` | FAIL |
+| `unsupported_document_structure` | FAIL |
+| `raw_hash_conflict` | FAIL |
+| `duplicate_document` | FAIL |
+| `parser_failure` | FAIL |
+| `database_failure` | FAIL |
+| `provenance_validation_failure` | FAIL |
+| `lineage_mismatch` | FAIL |
+| `ambiguous_document_version` | FAIL |
+| `diff_artifact_conflict` | FAIL |
+| `diff_verification_failure` | FAIL |
+| `utilization_input_invalid` | FAIL |
+| `candidate_lookup_failed` | FAIL |
+| `candidate_metadata_invalid` | FAIL |
+| `no_candidate` | FAIL |
+| `no_acceptable_candidate` | FAIL |
+| `ambiguous_selection` | FAIL |
+| `raw_fetch_failed` | FAIL |
+| `verification_failed` | FAIL |
+| `batch_artifact_conflict` | FAIL |
+| `enrichment_incomplete` | FAIL |
+| `enrichment_budget_exhausted` | FAIL |
+| `source_drift` | FAIL |
+| `enrichment_artifact_conflict` | FAIL |
+
+Examples required by #37: a response that is HTTP 200 but carries a different document (`provenance_validation_failure`),
+a timeout and an exhausted HTTP 429 retry (`network_failure`), and an invalid request (any category) are all FAIL.
+
+## Rule 2: results that are not errors
+
+| Command | Result status | Outcome |
+|---|---|---|
+| fetch | `fetched`, `already_stored` | TRANSPORT_ONLY (nothing verified yet) |
+| fetch, run | `ambiguous`, `unknown` | FAIL (no document was delivered) |
+| extract | any | TRANSPORT_ONLY (not verified) |
+| verify | `verified` | SUCCESS |
+| verify | `verification_failed` | FAIL |
+| run | `verified`, set_id and source version both given by the caller | SUCCESS |
+| run | `verified`, set_id or source version not given (latest mode, A6) | TRANSPORT_ONLY |
+| run | `indexed` (no verification ran) | TRANSPORT_ONLY |
+| run | `verification_failed` | FAIL |
+| any | a status not in this table | FAIL |
+
+## Rule 3: latest mode is never SUCCESS (A6)
+
+A run that let DailyMed choose the version (no source version given) or the document (no set_id given) is at most TRANSPORT_ONLY,
+even when every check passed. Decided 2026-12-04.
+
+## Out of scope
+
+`batch`, `catalog`, and the MCP tools keep their current fields in this PBI.
