@@ -201,3 +201,25 @@ def test_library_run_refuses_unii_with_index_only(tmp_path: Path) -> None:
             index_only=True,
             expected_unii=APIXABAN_UNII,
         )
+
+
+def test_a_unii_mismatch_makes_the_transport_outcome_fail(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # #35 together with #37: a failed UNII check is a failed verification, so FAIL.
+    from tests.core.test_transport_outcome import PINNED, _run_cli, _Transport
+
+    xml = _with_unii(APIXABAN_UNII, APIXABAN_UNII)
+    _run_cli(
+        monkeypatch, tmp_path, ["run", "--drug", "apixaban", *PINNED], _Transport(xml_body=xml)
+    )
+    _code, matched = _run_cli(
+        monkeypatch, tmp_path, ["verify", *PINNED, "--unii", APIXABAN_UNII], _Transport()
+    )
+    assert matched["status"] == "verified"
+    assert matched["transport_outcome"] == "SUCCESS"
+    _code, other = _run_cli(
+        monkeypatch, tmp_path, ["verify", *PINNED, "--unii", OTHER_UNII], _Transport()
+    )
+    assert other["status"] == "verification_failed"
+    assert other["transport_outcome"] == "FAIL"
