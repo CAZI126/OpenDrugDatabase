@@ -57,8 +57,8 @@ a timeout and an exhausted HTTP 429 retry (`network_failure`), and an invalid re
 | fetch | `fetched`, `already_stored` | TRANSPORT_ONLY (nothing verified yet) |
 | fetch, run | `ambiguous`, `unknown` | FAIL (no document was delivered) |
 | extract | any | TRANSPORT_ONLY (not verified) |
-| verify | `verified`, source version given by the caller, artifact is not `index.json` | SUCCESS |
-| verify | `verified`, no source version given, or artifact is `index.json` | TRANSPORT_ONLY |
+| verify | `verified`, source version given by the caller, the loaded artifact is not an index | SUCCESS |
+| verify | `verified`, no source version given, or the loaded artifact is an index | TRANSPORT_ONLY |
 | verify | `verification_failed` | FAIL |
 | run | `verified`, set_id and source version both given by the caller | SUCCESS |
 | run | `verified`, set_id or source version not given (latest mode, A6) | TRANSPORT_ONLY |
@@ -71,7 +71,8 @@ a timeout and an exhausted HTTP 429 retry (`network_failure`), and an invalid re
 A run that let DailyMed choose the version (no source version given) or the document (no set_id given) is at most TRANSPORT_ONLY,
 even when every check passed. Decided 2026-12-04. A later `verify` without a source version cannot turn such a result into SUCCESS.
 
-An index (`index.json`) carries no passages, so verifying it is at most TRANSPORT_ONLY, the same as `run --index-only`.
+An index carries no passages, so verifying it is at most TRANSPORT_ONLY, the same as `run --index-only`. Whether an artifact is an index
+is decided by its content (its index schema), not by the file name the caller typed.
 
 ## Out of scope
 
@@ -83,3 +84,6 @@ An index (`index.json`) carries no passages, so verifying it is at most TRANSPOR
 - v2 (2026-12-05): an independent review found that `verify` gave SUCCESS without a source version (so latest mode followed by
   `verify` became SUCCESS) and for `index.json` (which `run --index-only` reports as TRANSPORT_ONLY). Cause: v1 treated latest
   mode as a `run`-only question. Approved by the PO.
+- v2.1 (2026-12-05): wording only, to match the PO's approved meaning ("not an index", 目次でないとき). v2 named the file
+  `index.json`; a second review showed that ` index.json` (with a space) or a renamed copy of an index still reached SUCCESS.
+  v2 sha256 4fe546b9f2503a0d14ad05bb710b5e94386fab0b41bcb828c2c5ee7fdb67bce1.
