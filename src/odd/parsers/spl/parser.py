@@ -441,6 +441,71 @@ def _extract_active_ingredients(root: ElementTree.Element) -> tuple[str, ...]:
     return _deduplicate(values)
 
 
+UNII_CODE_SYSTEM = "2.16.840.1.113883.4.9"
+_ACTIVE_CLASS_CODES = frozenset({"ACTIB", "ACTIM", "ACTIR"})
+
+
+@dataclass(frozen=True, slots=True)
+class ActiveIngredientUnii:
+    """UNII codes the document itself declares for its active ingredients (#35).
+
+    ``substances`` are the declared ingredient substances (often a salt);
+    ``moieties`` are their active moieties (the base). Both stay in document order.
+    """
+
+    substances: tuple[str, ...]
+    moieties: tuple[str, ...]
+
+    @property
+    def declared(self) -> bool:
+        return bool(self.substances or self.moieties)
+
+    def contains(self, unii: str) -> bool:
+        wanted = unii.strip().upper()
+        return bool(wanted) and (wanted in self.substances or wanted in self.moieties)
+
+
+def extract_active_ingredient_unii(root: ElementTree.Element) -> ActiveIngredientUnii:
+    """Read UNII codes of active ingredients exactly as the SPL declares them."""
+
+    substances: list[str] = []
+    moieties: list[str] = []
+    for ingredient in root.iter():
+        tag = _local_name(ingredient.tag)
+        if tag == "ingredient":
+            # ACTIR (strength stated by a reference substance) is still active.
+            if ingredient.attrib.get("classCode", "") not in _ACTIVE_CLASS_CODES:
+                continue
+            substance_tag = "ingredientSubstance"
+        elif tag == "activeIngredient":
+            # The older SPL shape: activeIngredient / activeIngredientSubstance.
+            substance_tag = "activeIngredientSubstance"
+        else:
+            continue
+        for substance in ingredient:
+            if _local_name(substance.tag) != substance_tag:
+                continue
+            own = _unii_of(_direct_child(substance, "code"))
+            if own:
+                substances.append(own)
+            for element in substance.iter():
+                if _local_name(element.tag) != "activeMoiety":
+                    continue
+                moiety = _unii_of(_direct_child(element, "code"))
+                if moiety:
+                    moieties.append(moiety)
+    return ActiveIngredientUnii(
+        substances=_deduplicate(substances), moieties=_deduplicate(moieties)
+    )
+
+
+def _unii_of(code: ElementTree.Element | None) -> str | None:
+    if code is None or code.attrib.get("codeSystem") != UNII_CODE_SYSTEM:
+        return None
+    value = code.attrib.get("code", "").strip().upper()
+    return value or None
+
+
 def _concept_statuses(
     sections: tuple[SourceSection, ...],
     mappings: tuple[SemanticMapping, ...],
