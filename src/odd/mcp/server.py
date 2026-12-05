@@ -89,6 +89,30 @@ TOOL_DEFINITIONS: list[types.Tool] = [
         annotations=_READ_ONLY,
     ),
     types.Tool(
+        name="odd_find_in_document",
+        description=(
+            "List the sections of one preserved document whose own title or own "
+            "text states any of the given terms (case-insensitive), with a count "
+            "per term and the evidence locator of each. Carries no section text "
+            "and ranks nothing: use it to see where a word occurs, then name those "
+            "locators in odd_get_evidence_slice. Highlights are not searched."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "set_id": _SET_ID,
+                "terms": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "1 to 10 words or phrases to look for",
+                },
+                "source_version": _SOURCE_VERSION,
+            },
+            "required": ["set_id", "terms"],
+        },
+        annotations=_READ_ONLY,
+    ),
+    types.Tool(
         name="odd_get_evidence_slice",
         description=(
             "Return only the sections you name, matched exactly by section code or "
@@ -163,6 +187,15 @@ def dispatch(tools: OddTools, name: str, arguments: dict[str, Any]) -> dict[str,
         if name == "odd_get_section_index":
             return tools.get_section_index(
                 str(arguments.get("set_id", "")), arguments.get("source_version")
+            )
+        if name == "odd_find_in_document":
+            terms = arguments.get("terms") or []
+            if isinstance(terms, str):
+                terms = [terms]
+            return tools.find_in_document(
+                str(arguments.get("set_id", "")),
+                [str(term) for term in terms],
+                arguments.get("source_version"),
             )
         if name == "odd_get_evidence_slice":
             codes = arguments.get("section_codes") or []

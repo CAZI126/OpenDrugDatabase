@@ -22,6 +22,7 @@ No tool contains a branch for a particular drug, application, or manufacturer.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,6 +48,8 @@ EXACT = "EXACT"
 # Stable machine-readable reasons. They describe what was observed, never what
 # ODD concluded about a product.
 BLANK_QUERY = "BLANK_QUERY"
+TOO_MANY_TERMS = "TOO_MANY_TERMS"
+MAX_FIND_TERMS = 10
 NO_SECTION_CODES = "NO_SECTION_CODES"
 NOT_PRESERVED = "NOT_PRESERVED"
 NOT_FOUND = "NOT_FOUND"
@@ -69,6 +72,13 @@ _NO_SELECTION_NOTE = (
     "text matched the query is listed here in storage order; name the set_id you "
     "want in the next call."
 )
+_FIND_NOTE = (
+    "Each listed section states at least one term in its own title or own text "
+    "(case-insensitive; a parent's text does not include its subsections; "
+    "Highlights are not searched). ODD does not rank or choose: name the "
+    "evidence_locator of each section you want in odd_get_evidence_slice."
+)
+_WHITESPACE = re.compile(r"\s+")
 _EVIDENCE_NOTE = (
     "Open raw_path relative to the ODD data root, confirm its SHA-256 equals "
     "raw_sha256, then resolve evidence.xml_locator from the document root to "
@@ -185,6 +195,65 @@ class OddTools:
             ],
             "carries_section_text": False,
             "note": index["retrieval_note"],
+        }
+
+    # -- 2b. where in one document does a word occur? ---------------------
+    def find_in_document(
+        self, set_id: str, terms: list[str], source_version: str | None = None
+    ) -> dict[str, Any]:
+        """List the sections whose own title or text states any of ``terms``.
+
+        Carries no section text: it only tells a caller where to look, with a
+        count per term. Nothing is ranked, chosen, or added.
+        """
+
+        wanted: list[str] = []
+        for term in terms:
+            cleaned = term.strip()
+            if not cleaned:
+                raise ToolError(BLANK_QUERY, "every search term must be non-blank")
+            if cleaned not in wanted:
+                wanted.append(cleaned)
+        if not wanted:
+            raise ToolError(BLANK_QUERY, "at least one search term is required")
+        if len(wanted) > MAX_FIND_TERMS:
+            raise ToolError(
+                TOO_MANY_TERMS,
+                f"at most {MAX_FIND_TERMS} search terms per call",
+                count=len(wanted),
+            )
+        stored = self._resolve(set_id, source_version)
+        index = self._extract(stored, index_only=True).payload["sections"]
+        full = self._extract(stored).payload["sections"]
+        texts = {str(section["sequence_index"]): section for section in full}
+        needles = [(term, _WHITESPACE.sub(" ", term.casefold())) for term in wanted]
+        found: list[dict[str, Any]] = []
+        for entry in index:
+            section = texts.get(str(entry["sequence_index"]), {})
+            haystack = _WHITESPACE.sub(
+                " ", f"{entry['section_name']} {section.get('text', '')}".casefold()
+            )
+            hits = {term: haystack.count(needle) for term, needle in needles}
+            if any(hits.values()):
+                found.append(
+                    {
+                        "sequence_index": entry["sequence_index"],
+                        "section_code": entry["section_code"],
+                        "section_title": entry["section_name"],
+                        "depth": entry["depth"],
+                        "evidence_locator": entry["evidence_locator"],
+                        "text_length": entry["text_length"],
+                        "hits": hits,
+                    }
+                )
+        return {
+            "status": "ok",
+            "document": self._document_block(stored),
+            "terms": wanted,
+            "sections_searched": len(index),
+            "sections": found,
+            "carries_section_text": False,
+            "note": _FIND_NOTE,
         }
 
     # -- 3. only the passages that were named ------------------------------
