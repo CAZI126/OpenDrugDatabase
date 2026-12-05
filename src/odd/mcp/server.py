@@ -192,9 +192,11 @@ def dispatch(tools: OddTools, name: str, arguments: dict[str, Any]) -> dict[str,
             terms = arguments.get("terms") or []
             if isinstance(terms, str):
                 terms = [terms]
+            if not isinstance(terms, list):
+                raise ToolError("BLANK_QUERY", "terms must be a list of non-blank text")
             return tools.find_in_document(
                 str(arguments.get("set_id", "")),
-                [str(term) for term in terms],
+                terms,
                 arguments.get("source_version"),
             )
         if name == "odd_get_evidence_slice":

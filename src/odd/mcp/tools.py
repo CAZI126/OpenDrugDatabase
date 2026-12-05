@@ -207,45 +207,49 @@ class OddTools:
         count per term. Nothing is ranked, chosen, or added.
         """
 
-        wanted: list[str] = []
-        for term in terms:
-            cleaned = term.strip()
-            if not cleaned:
-                raise ToolError(BLANK_QUERY, "every search term must be non-blank")
-            if cleaned not in wanted:
-                wanted.append(cleaned)
-        if not wanted:
-            raise ToolError(BLANK_QUERY, "at least one search term is required")
-        if len(wanted) > MAX_FIND_TERMS:
+        if len(terms) > MAX_FIND_TERMS:
             raise ToolError(
                 TOO_MANY_TERMS,
                 f"at most {MAX_FIND_TERMS} search terms per call",
-                count=len(wanted),
+                count=len(terms),
             )
+        wanted: list[str] = []
+        folded: list[str] = []
+        for term in terms:
+            if not isinstance(term, str) or not term.strip():
+                raise ToolError(BLANK_QUERY, "every search term must be non-blank text")
+            cleaned = term.strip()
+            key = _WHITESPACE.sub(" ", cleaned.casefold())
+            if key not in folded:
+                wanted.append(cleaned)
+                folded.append(key)
+        if not wanted:
+            raise ToolError(BLANK_QUERY, "at least one search term is required")
         stored = self._resolve(set_id, source_version)
-        index = self._extract(stored, index_only=True).payload["sections"]
-        full = self._extract(stored).payload["sections"]
-        texts = {str(section["sequence_index"]): section for section in full}
-        needles = [(term, _WHITESPACE.sub(" ", term.casefold())) for term in wanted]
         found: list[dict[str, Any]] = []
-        for entry in index:
-            section = texts.get(str(entry["sequence_index"]), {})
-            haystack = _WHITESPACE.sub(
-                " ", f"{entry['section_name']} {section.get('text', '')}".casefold()
-            )
-            hits = {term: haystack.count(needle) for term, needle in needles}
+        sections = stored.normalized.sections
+        for section in sections:
+            # Only what the label states is searched: a missing heading is an
+            # empty title here, never the placeholder the index displays.
+            title = _WHITESPACE.sub(" ", (section.original_heading or "").casefold())
+            text = _WHITESPACE.sub(" ", section.original_text.casefold())
+            hits = {
+                term: title.count(needle) + text.count(needle)
+                for term, needle in zip(wanted, folded, strict=True)
+            }
             if any(hits.values()):
                 found.append(
                     {
-                        "sequence_index": entry["sequence_index"],
-                        "section_code": entry["section_code"],
-                        "section_title": entry["section_name"],
-                        "depth": entry["depth"],
-                        "evidence_locator": entry["evidence_locator"],
-                        "text_length": entry["text_length"],
+                        "sequence_index": section.sequence_index,
+                        "section_code": section.source_section_code or UNKNOWN,
+                        "section_title": section.original_heading or UNKNOWN,
+                        "depth": section.depth,
+                        "evidence_locator": section.source_locator,
+                        "text_length": len(section.original_text),
                         "hits": hits,
                     }
                 )
+        index = sections
         return {
             "status": "ok",
             "document": self._document_block(stored),
