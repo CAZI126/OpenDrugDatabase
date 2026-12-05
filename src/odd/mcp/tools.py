@@ -249,12 +249,11 @@ class OddTools:
                         "hits": hits,
                     }
                 )
-        index = sections
         return {
             "status": "ok",
             "document": self._document_block(stored),
             "terms": wanted,
-            "sections_searched": len(index),
+            "sections_searched": len(sections),
             "sections": found,
             "carries_section_text": False,
             "note": _FIND_NOTE,
