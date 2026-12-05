@@ -2,6 +2,8 @@
 
 Sealed before implementation on 2026-12-05. Changing this table needs PO approval and a new seal.
 
+Version 2, approved by the PO on 2026-12-05 after an independent review found two gaps in version 1 (see the change log at the end).
+
 ODD reports one of three outcomes for every core command result:
 
 - **SUCCESS**: retrieval and every verification check passed, for a document the caller pinned by set_id and source version.
@@ -55,7 +57,8 @@ a timeout and an exhausted HTTP 429 retry (`network_failure`), and an invalid re
 | fetch | `fetched`, `already_stored` | TRANSPORT_ONLY (nothing verified yet) |
 | fetch, run | `ambiguous`, `unknown` | FAIL (no document was delivered) |
 | extract | any | TRANSPORT_ONLY (not verified) |
-| verify | `verified` | SUCCESS |
+| verify | `verified`, source version given by the caller, artifact is not `index.json` | SUCCESS |
+| verify | `verified`, no source version given, or artifact is `index.json` | TRANSPORT_ONLY |
 | verify | `verification_failed` | FAIL |
 | run | `verified`, set_id and source version both given by the caller | SUCCESS |
 | run | `verified`, set_id or source version not given (latest mode, A6) | TRANSPORT_ONLY |
@@ -66,8 +69,17 @@ a timeout and an exhausted HTTP 429 retry (`network_failure`), and an invalid re
 ## Rule 3: latest mode is never SUCCESS (A6)
 
 A run that let DailyMed choose the version (no source version given) or the document (no set_id given) is at most TRANSPORT_ONLY,
-even when every check passed. Decided 2026-12-04.
+even when every check passed. Decided 2026-12-04. A later `verify` without a source version cannot turn such a result into SUCCESS.
+
+An index (`index.json`) carries no passages, so verifying it is at most TRANSPORT_ONLY, the same as `run --index-only`.
 
 ## Out of scope
 
 `batch`, `catalog`, and the MCP tools keep their current fields in this PBI.
+
+## Change log
+
+- v1 (2026-12-05): first seal, sha256 b87a27828b2400c65be6ec55c5acb6de9603e0b90f9449fc931d0a45c178d64b.
+- v2 (2026-12-05): an independent review found that `verify` gave SUCCESS without a source version (so latest mode followed by
+  `verify` became SUCCESS) and for `index.json` (which `run --index-only` reports as TRANSPORT_ONLY). Cause: v1 treated latest
+  mode as a `run`-only question. Approved by the PO.
