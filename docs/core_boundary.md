@@ -30,6 +30,10 @@ Narrowing is the caller's decision, expressed as `--set-id` and
 `--source-version`, and ODD only checks that the identity matches the official
 response exactly.
 
+Every `fetch`, `extract`, `verify` and `run` result carries `transport_outcome`.
+A run in which DailyMed chose the document or the version is never `SUCCESS`
+(see `docs/transport_outcome_table.md`).
+
 ## Mainline modules
 
 | Responsibility | Module |
@@ -41,6 +45,7 @@ response exactly.
 | AI-facing output | `odd.core.evidence` |
 | evidence locator | `odd.core.locator` |
 | re-verification | `odd.core.pipeline.CorePipeline.verify` |
+| trust word per result (`SUCCESS` / `TRANSPORT_ONLY` / `FAIL`) | `odd.core.outcome`, table in `docs/transport_outcome_table.md` |
 | complete listing retrieval | `odd.core.lookup` |
 | entry point | `odd.core.cli` |
 
