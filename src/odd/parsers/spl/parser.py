@@ -466,7 +466,15 @@ class ActiveIngredientUnii:
 
 
 def extract_active_ingredient_unii(root: ElementTree.Element) -> ActiveIngredientUnii:
-    """Read UNII codes of active ingredients exactly as the SPL declares them."""
+    """Read UNII codes of active ingredients exactly as the SPL declares them.
+
+    The whole document is read, so a combination product, a kit, or an SPL with
+    several products declares every one of its active ingredients, and a request
+    "matches" when any of them carries the requested UNII. Reference-substance
+    codes (``asEquivalentSubstance`` / ``definingSubstance``) are not read: a
+    request for one of those fails rather than passes. Both choices are recorded
+    on odd-tracker #35 for the PO.
+    """
 
     substances: list[str] = []
     moieties: list[str] = []

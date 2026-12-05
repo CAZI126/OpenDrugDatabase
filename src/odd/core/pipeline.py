@@ -537,6 +537,10 @@ class CorePipeline:
     ) -> dict[str, Any]:
         """Run the whole path for one drug and return every step's result."""
 
+        if index_only and expected_unii is not None:
+            # An index run skips verification, so the UNII check would be dropped.
+            raise ValueError("expected_unii needs verification; it cannot be used with index_only")
+
         acquisition = self.acquire(drug, set_id=set_id, source_version=source_version)
         if acquisition.raw is None:
             note = (

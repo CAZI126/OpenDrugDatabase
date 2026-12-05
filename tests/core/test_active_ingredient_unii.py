@@ -182,3 +182,22 @@ def test_inactive_ingredients_are_never_read() -> None:
         )
     )
     assert not declared.declared
+
+
+def test_a_blank_unii_on_mcp_fails_instead_of_being_ignored(tmp_path: Path) -> None:
+    _verified(tmp_path, _with_unii(APIXABAN_UNII, APIXABAN_UNII), None)
+    result = OddTools(data_root=tmp_path / "data").verify_document(ELIQUIS_SET_ID, unii="  ")
+    assert result["result"] == "FAILED"
+    assert result["active_ingredient_unii"]["observed"] == "FAILED"
+
+
+def test_library_run_refuses_unii_with_index_only(tmp_path: Path) -> None:
+    core = pipeline(tmp_path)
+    with pytest.raises(ValueError):
+        core.run(
+            "apixaban",
+            set_id=ELIQUIS_SET_ID,
+            source_version=ELIQUIS_VERSION,
+            index_only=True,
+            expected_unii=APIXABAN_UNII,
+        )
