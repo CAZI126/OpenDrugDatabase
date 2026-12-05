@@ -162,7 +162,10 @@ TOOL_DEFINITIONS: list[types.Tool] = [
             "consistency. Name an application_number to carry the same "
             "re-verification through the FDA link -- the preserved archive is "
             "re-hashed, its cited rows re-read, and the exact-identity match "
-            "recomputed. Returns VERIFIED or FAILED with the reasons."
+            "recomputed. Name a unii to also check that the document declares "
+            "that active ingredient (substance or active moiety); a document "
+            "that declares no UNII fails that check as unknown. Returns VERIFIED "
+            "or FAILED with the reasons."
         ),
         inputSchema={
             "type": "object",
@@ -170,6 +173,14 @@ TOOL_DEFINITIONS: list[types.Tool] = [
                 "set_id": _SET_ID,
                 "application_number": _APPLICATION_NUMBER,
                 "source_version": _SOURCE_VERSION,
+                "unii": {
+                    "type": "string",
+                    "description": (
+                        "FDA UNII of the active ingredient you expect, e.g. from GSRS. "
+                        "Matched against the substance and active-moiety codes the "
+                        "label itself declares."
+                    ),
+                },
             },
             "required": ["set_id"],
         },
@@ -218,6 +229,7 @@ def dispatch(tools: OddTools, name: str, arguments: dict[str, Any]) -> dict[str,
                 str(arguments.get("set_id", "")),
                 arguments.get("application_number"),
                 arguments.get("source_version"),
+                arguments.get("unii"),
             )
     except ToolError as error:
         return error.as_dict()

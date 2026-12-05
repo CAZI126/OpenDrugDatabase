@@ -413,6 +413,7 @@ class OddTools:
         set_id: str,
         application_number: str | None = None,
         source_version: str | None = None,
+        unii: str | None = None,
     ) -> dict[str, Any]:
         """Walk a bundle back to the preserved raw source and report.
 
@@ -458,7 +459,10 @@ class OddTools:
                 # Nothing written yet is not a verification failure; build the
                 # bundle from the preserved bytes and verify that.
                 evidence = self._extract(stored)
-        report = self.pipeline.verify(evidence.payload)
+        # A blank UNII is a request that cannot match, not "no request": it fails,
+        # the same as the command line's --unii " ".
+        wanted_unii = None if unii is None else str(unii).strip()
+        report = self.pipeline.verify(evidence.payload, expected_unii=wanted_unii)
         checks = {check.name: check for check in report.checks}
 
         def state(name: str) -> dict[str, Any]:
@@ -476,6 +480,10 @@ class OddTools:
             "source_version_consistency": {
                 "document_identity": state("document_identity"),
                 "raw_metadata": state("raw_metadata"),
+            },
+            "active_ingredient_unii": {
+                "requested_unii": unii,
+                **state("active_ingredient_unii"),
             },
             "drugs_fda_linkage": self._linkage_block(evidence.payload, wanted, state),
             "checks": [check.as_dict() for check in report.checks],

@@ -176,10 +176,17 @@ Does any of it still hold up against the preserved bytes?
 | `set_id` | string | yes |
 | `application_number` | string | no |
 | `source_version` | string | only when several versions are preserved |
+| `unii` | string | no |
 
 Re-hashes the preserved raw source, re-resolves every section anchor against it,
 and re-checks source and version consistency. Returns `result` as `VERIFIED` or
 `FAILED`, the individual `checks`, and `failure_reasons`.
+
+Naming a `unii` also checks that the label declares that active ingredient, as
+an ingredient substance or an active moiety (`active_ingredient_unii`). A label
+that declares a different ingredient fails; a label that declares no UNII at all
+fails as `UNKNOWN`; a blank `unii` fails. Without `unii` the block reports that
+the check did not run.
 
 Naming an `application_number` carries the same re-verification through to the
 FDA link, so a slice and a verification cannot disagree about it. `drugs_fda_linkage`

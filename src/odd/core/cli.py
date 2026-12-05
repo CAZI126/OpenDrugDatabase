@@ -60,6 +60,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     verify.add_argument("--set-id", required=True)
     verify.add_argument("--source-version")
+    _add_unii_option(verify)
     verify.add_argument(
         "--artifact",
         default="evidence.json",
@@ -76,6 +77,7 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--source-version")
     _add_section_filters(run)
     _add_drugsfda_option(run)
+    _add_unii_option(run)
     _add_selective_options(run)
 
     batch = commands.add_parser(
@@ -195,6 +197,18 @@ def _add_selective_options(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _add_unii_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--unii",
+        default=None,
+        metavar="UNII",
+        help=(
+            "also check that the document declares this active-ingredient UNII "
+            "(substance or active moiety); a mismatch or a document with no UNII fails"
+        ),
+    )
+
+
 def _add_drugsfda_option(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--include-drugsfda",
@@ -224,7 +238,11 @@ def _add_section_filters(parser: argparse.ArgumentParser) -> None:
 
 
 def main(argv: Sequence[str] | None = None, stream: TextIO | None = None) -> int:
-    arguments = build_parser().parse_args(argv)
+    parser = build_parser()
+    arguments = parser.parse_args(argv)
+    if getattr(arguments, "unii", None) is not None and getattr(arguments, "index_only", False):
+        # --index-only skips verification, so a UNII check would be silently dropped.
+        parser.error("--unii needs verification and cannot be combined with --index-only")
     pipeline = CorePipeline(data_root=arguments.data_dir)
     try:
         payload, code = _dispatch(pipeline, arguments)
@@ -329,7 +347,7 @@ def _dispatch(
         evidence = pipeline.load_evidence(
             arguments.set_id, arguments.source_version, file_name=arguments.artifact
         )
-        report = pipeline.verify(evidence.payload)
+        report = pipeline.verify(evidence.payload, expected_unii=arguments.unii)
         status = "verified" if report.ok else "verification_failed"
         return (
             {
@@ -359,6 +377,7 @@ def _dispatch(
         index_only=arguments.index_only,
         slice_only=arguments.slice_only,
         application_numbers=tuple(arguments.application_number),
+        expected_unii=arguments.unii,
     )
     if run["status"] in {"ambiguous", "unknown"}:
         return run, _UNRESOLVED_EXIT
