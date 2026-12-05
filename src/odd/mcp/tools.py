@@ -22,6 +22,7 @@ No tool contains a branch for a particular drug, application, or manufacturer.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,6 +48,8 @@ EXACT = "EXACT"
 # Stable machine-readable reasons. They describe what was observed, never what
 # ODD concluded about a product.
 BLANK_QUERY = "BLANK_QUERY"
+TOO_MANY_TERMS = "TOO_MANY_TERMS"
+MAX_FIND_TERMS = 10
 NO_SECTION_CODES = "NO_SECTION_CODES"
 NOT_PRESERVED = "NOT_PRESERVED"
 NOT_FOUND = "NOT_FOUND"
@@ -69,6 +72,13 @@ _NO_SELECTION_NOTE = (
     "text matched the query is listed here in storage order; name the set_id you "
     "want in the next call."
 )
+_FIND_NOTE = (
+    "Each listed section states at least one term in its own title or own text "
+    "(case-insensitive; a parent's text does not include its subsections; "
+    "Highlights are not searched). ODD does not rank or choose: name the "
+    "evidence_locator of each section you want in odd_get_evidence_slice."
+)
+_WHITESPACE = re.compile(r"\s+")
 _EVIDENCE_NOTE = (
     "Open raw_path relative to the ODD data root, confirm its SHA-256 equals "
     "raw_sha256, then resolve evidence.xml_locator from the document root to "
@@ -185,6 +195,68 @@ class OddTools:
             ],
             "carries_section_text": False,
             "note": index["retrieval_note"],
+        }
+
+    # -- 2b. where in one document does a word occur? ---------------------
+    def find_in_document(
+        self, set_id: str, terms: list[str], source_version: str | None = None
+    ) -> dict[str, Any]:
+        """List the sections whose own title or text states any of ``terms``.
+
+        Carries no section text: it only tells a caller where to look, with a
+        count per term. Nothing is ranked, chosen, or added.
+        """
+
+        if len(terms) > MAX_FIND_TERMS:
+            raise ToolError(
+                TOO_MANY_TERMS,
+                f"at most {MAX_FIND_TERMS} search terms per call",
+                count=len(terms),
+            )
+        wanted: list[str] = []
+        folded: list[str] = []
+        for term in terms:
+            if not isinstance(term, str) or not term.strip():
+                raise ToolError(BLANK_QUERY, "every search term must be non-blank text")
+            cleaned = term.strip()
+            key = _WHITESPACE.sub(" ", cleaned.casefold())
+            if key not in folded:
+                wanted.append(cleaned)
+                folded.append(key)
+        if not wanted:
+            raise ToolError(BLANK_QUERY, "at least one search term is required")
+        stored = self._resolve(set_id, source_version)
+        found: list[dict[str, Any]] = []
+        sections = stored.normalized.sections
+        for section in sections:
+            # Only what the label states is searched: a missing heading is an
+            # empty title here, never the placeholder the index displays.
+            title = _WHITESPACE.sub(" ", (section.original_heading or "").casefold())
+            text = _WHITESPACE.sub(" ", section.original_text.casefold())
+            hits = {
+                term: title.count(needle) + text.count(needle)
+                for term, needle in zip(wanted, folded, strict=True)
+            }
+            if any(hits.values()):
+                found.append(
+                    {
+                        "sequence_index": section.sequence_index,
+                        "section_code": section.source_section_code or UNKNOWN,
+                        "section_title": section.original_heading or UNKNOWN,
+                        "depth": section.depth,
+                        "evidence_locator": section.source_locator,
+                        "text_length": len(section.original_text),
+                        "hits": hits,
+                    }
+                )
+        return {
+            "status": "ok",
+            "document": self._document_block(stored),
+            "terms": wanted,
+            "sections_searched": len(sections),
+            "sections": found,
+            "carries_section_text": False,
+            "note": _FIND_NOTE,
         }
 
     # -- 3. only the passages that were named ------------------------------
