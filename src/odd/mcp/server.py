@@ -303,7 +303,9 @@ def _quotes_argument(arguments: dict[str, Any]) -> list[str]:
             "BAD_QUOTES",
             "summary is no longer accepted; pass quotes (whole sentences from the label)",
         )
-    quotes = arguments.get("quotes") or []
+    quotes = arguments.get("quotes")
+    if quotes is None:
+        return []
     if not isinstance(quotes, list) or not all(isinstance(q, str) for q in quotes):
         raise ToolError("BAD_QUOTES", "quotes must be a list of text")
     return quotes

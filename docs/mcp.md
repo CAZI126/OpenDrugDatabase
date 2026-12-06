@@ -241,11 +241,13 @@ see seals/pbi40/run/result/RESULT_40.md). The 3,000 characters count the normali
 only, not the `- "` and `(section: …)` that ODD adds.
 
 A sentence boundary is a space after `.`, `!` or `?` (closing quote marks allowed, a closing
-parenthesis not), where the next sentence starts with a capital letter, a digit or an opening
+parenthesis not), where the next sentence starts with a capital letter or an opening
 quote, and the word before the period is not an abbreviation (`e.g.`, `U.S.`, `mg.`, `pts.`,
 `approx.`, a single letter, …). A colon is not a boundary. This choice can only make a quote
 fail: a quote that a reader would call whole sentences may still be refused (for example after
-`(see Warnings.)` or `Take once daily.Do not crush.`). Choose another sentence then.
+`(see Warnings.)`, `Take once daily.Do not crush.`, a sentence that ends in a unit such as
+`40 mg.`, or bullet sentences joined with `•` in one unit). Choose another sentence, or the
+whole unit, then.
 
 Each quote is listed with every section where it stands as whole sentences, so a sentence that
 occurs in two chapters names both. `quotes` that is not a list of text, or the old `summary`

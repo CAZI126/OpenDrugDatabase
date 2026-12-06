@@ -259,6 +259,9 @@ def _one(text: str) -> bytes:
         ("Approx. 2% of patients died.", "2% of patients died."),
         ("In patients with hepatic impairment: reduce the dose by 50%.", "reduce the dose by 50%."),
         ("Take 5 mg (max 10 mg.) only with food.", "Take 5 mg (max 10 mg.)"),
+        ("Adults: 2 tsp. 4 times a day only after meals.", "Adults: 2 tsp."),
+        ("Give 20 mEq. 2 times daily if serum potassium is low.", "Give 20 mEq."),
+        ("Infuse 10 mg/kg. 2 doses only in children over 2 years.", "Infuse 10 mg/kg."),
     ],
 )
 def test_abbreviations_colons_and_parentheses_are_not_sentence_ends(
@@ -294,6 +297,6 @@ def test_mcp_quotes_must_be_a_list_of_text_and_summary_is_refused() -> None:
     from odd.mcp.server import dispatch
 
     for bad in ({"set_id": "x", "quotes": "Use."}, {"set_id": "x", "quotes": [None]},
-                {"set_id": "x", "summary": "S."}):
+                {"set_id": "x", "summary": "S."}, {"set_id": "x", "quotes": ""}):
         result = dispatch(OddTools(data_root=Path("/nonexistent")), "odd_compose_answer", bad)
         assert result["error"]["code"] == "BAD_QUOTES"

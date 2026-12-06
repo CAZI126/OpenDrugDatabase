@@ -261,7 +261,7 @@ def _boundary(unit: str, space: int) -> bool:
 
     The text before it must end in . ! or ? (closing quote marks allowed, a closing
     parenthesis is not), the word before the period must not be an abbreviation, and
-    the next sentence must start with a capital letter, a digit or an opening quote.
+    the next sentence must start with a capital letter or an opening quote.
     """
 
     if not (0 < space < len(unit) - 1) or unit[space] != " ":
@@ -275,8 +275,9 @@ def _boundary(unit: str, space: int) -> bool:
             len(word) >= 3 and word[-2] == "." and word.replace(".", "").isalpha()
         ):
             return False
+    # Not a digit: "2 tsp. 4 times a day" would otherwise cut a dose in two (re-review M1').
     nxt = unit[space + 1]
-    return nxt.isupper() or nxt.isdigit() or nxt in "\"'\u201c\u2018"
+    return nxt.isupper() or nxt in "\"'\u201c\u2018"
 
 
 def _whole_sentences_at(unit: str, start: int, quote: str) -> bool:
