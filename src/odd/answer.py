@@ -128,6 +128,25 @@ def _media_marker(media: ElementTree.Element) -> str:
     return normalize(f"[image not read: {label}]")
 
 
+_BREAK_TAGS = UNIT_TAGS | {"br", "list", "table", "thead", "tbody", "tfoot", "tr", "footnote"}
+
+
+def _unit_text(element: ElementTree.Element) -> str:
+    """The element's words, with a space at every line break, block and footnote (#45).
+
+    Joining the pieces with nothing between them turned "1<br/>5" into "15" and
+    "1.73 m2" + "61 to 90 mL/min" into "...m261 to 90" (224 of 3,872 local labels).
+    The evidence slice (core/markup.py plain_text) already separates them this way.
+    """
+
+    parts = [element.text or ""]
+    for child in element:
+        inner = _unit_text(child)
+        parts.append(f" {inner} " if _local(child.tag) in _BREAK_TAGS else inner)
+        parts.append(child.tail or "")
+    return "".join(parts)
+
+
 def _units_and_media(
     element: ElementTree.Element,
 ) -> Iterator[tuple[str, str]]:
@@ -140,7 +159,7 @@ def _units_and_media(
 
     name = _local(element.tag)
     if name in UNIT_TAGS:
-        yield "unit", "".join(element.itertext())
+        yield "unit", _unit_text(element)
         return
     if name == MEDIA_TAG:
         yield "media", _media_marker(element)
@@ -298,7 +317,7 @@ def _cell_text(cell: ElementTree.Element, notes: dict[str, str]) -> str:
         for child in element:
             name = _local(child.tag)
             if name == "footnote":
-                parts.append(f" [{normalize(''.join(child.itertext()))}] ")
+                parts.append(f" [{normalize(_unit_text(child))}] ")
             elif name == "footnoteRef":
                 target = notes.get(child.attrib.get("IDREF", ""))
                 if target is None:
@@ -329,7 +348,7 @@ def _grid(table: ElementTree.Element) -> list[list[str]]:
             continue
         if key in notes:
             raise _Skip("two footnotes share one ID")  # D2-02
-        notes[key] = normalize("".join(note.itertext()))
+        notes[key] = normalize(_unit_text(note))
     lines: list[list[str]] = []
     for group in _row_groups(table):
         taken: dict[tuple[int, int], str] = {}
@@ -402,7 +421,7 @@ def _render_lines(
         return
     name = _local(element.tag)
     if name in UNIT_TAGS:
-        text = normalize("".join(element.itertext()))
+        text = normalize(_unit_text(element))
         if text:
             yield text
         return
@@ -436,7 +455,7 @@ _SENTENCE_END = ".!?"
 def _section_title(section: ElementTree.Element) -> str:
     for child in section:
         if _local(child.tag) == "title":
-            return normalize("".join(child.itertext()))
+            return normalize(_unit_text(child))
     return ""
 
 
@@ -453,7 +472,7 @@ def _units_with_titles(
             continue
         name = _local(child.tag)
         if name in UNIT_TAGS:
-            text = normalize("".join(child.itertext()))
+            text = normalize(_unit_text(child))
             if text:
                 yield title, text
         elif name != MEDIA_TAG:

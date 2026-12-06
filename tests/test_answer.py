@@ -548,15 +548,6 @@ def test_the_rebuilt_block_sits_right_after_its_table_in_order() -> None:
 
 
 # --- #45: a unit never joins words across a line break, a block or a footnote ------
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "#45: _units_and_media joins a unit's text with nothing between pieces, so "
-        "'1<br/>5' becomes '15'. Found in 224 of 3,872 local labels (1,876 places), "
-        "e.g. '1.73 m2' + '61 to 90 mL/min' read as '...m 261 to 90'. Kept failing "
-        "on purpose until #45 is fixed."
-    ),
-)
 @pytest.mark.parametrize(
     ("inner", "unit"),
     [
