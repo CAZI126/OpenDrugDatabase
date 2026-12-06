@@ -287,12 +287,26 @@ def dispatch(tools: OddTools, name: str, arguments: dict[str, Any]) -> dict[str,
                 str(arguments.get("set_id", "")),
                 arguments.get("source_version"),
                 arguments.get("question_type"),
-                [str(q) for q in (arguments.get("quotes") or [])],
+                _quotes_argument(arguments),
                 int(max_chars) if max_chars is not None else None,
             )
     except ToolError as error:
         return error.as_dict()
     return ToolError("UNKNOWN_TOOL", f"no such tool: {name}", tool=name).as_dict()
+
+
+def _quotes_argument(arguments: dict[str, Any]) -> list[str]:
+    """#40-B: quotes must be a list of text. The free-text summary of the first design is gone."""
+
+    if "summary" in arguments:
+        raise ToolError(
+            "BAD_QUOTES",
+            "summary is no longer accepted; pass quotes (whole sentences from the label)",
+        )
+    quotes = arguments.get("quotes") or []
+    if not isinstance(quotes, list) or not all(isinstance(q, str) for q in quotes):
+        raise ToolError("BAD_QUOTES", "quotes must be a list of text")
+    return quotes
 
 
 def create_server(*, data_root: Path | None = None, tools: OddTools | None = None) -> Server:

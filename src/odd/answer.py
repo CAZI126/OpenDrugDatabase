@@ -245,16 +245,44 @@ def _units_with_titles(
             yield from _units_with_titles(child, title)
 
 
+# Words that end with a period but do not end a sentence. A period after one of these, or
+# after a single letter (an initial, "U.S."), is never a sentence boundary. This list is
+# the recorded choice for PREREG_40B's "whole sentence" (review of PR #19, M1); it can only
+# make a quote fail, never pass.
+_ABBREVIATIONS = frozenset(
+    "e.g i.e etc vs approx pts pt dr no fig mg mcg kg ml dl hr hrs min max cf al inc "
+    "ca st mr mrs ms jr sr ref vol tab tabs cap caps sol susp inj oz lb".split()
+)
+_CLOSERS = "\"'\u201d\u2019"
+
+
+def _boundary(unit: str, space: int) -> bool:
+    """True if the space at ``unit[space]`` separates two sentences.
+
+    The text before it must end in . ! or ? (closing quote marks allowed, a closing
+    parenthesis is not), the word before the period must not be an abbreviation, and
+    the next sentence must start with a capital letter, a digit or an opening quote.
+    """
+
+    if not (0 < space < len(unit) - 1) or unit[space] != " ":
+        return False
+    left = unit[:space].rstrip(_CLOSERS)
+    if not left or left[-1] not in _SENTENCE_END:
+        return False
+    if left[-1] == ".":
+        word = left[:-1].rsplit(" ", 1)[-1].lstrip("(\"'\u201c\u2018").lower()
+        if word in _ABBREVIATIONS or (len(word) == 1 and word.isalpha()) or (
+            len(word) >= 3 and word[-2] == "." and word.replace(".", "").isalpha()
+        ):
+            return False
+    nxt = unit[space + 1]
+    return nxt.isupper() or nxt.isdigit() or nxt in "\"'\u201c\u2018"
+
+
 def _whole_sentences_at(unit: str, start: int, quote: str) -> bool:
     end = start + len(quote)
-    start_ok = start == 0 or (
-        start >= 2 and unit[start - 1] == " " and unit[start - 2] in _SENTENCE_END + ":"
-    )
-    if end == len(unit):
-        end_ok = True
-    else:
-        tail = quote.rstrip(")\"'\u201d")
-        end_ok = unit[end] == " " and bool(tail) and tail[-1] in _SENTENCE_END
+    start_ok = start == 0 or _boundary(unit, start - 1)
+    end_ok = end == len(unit) or _boundary(unit, end)
     return start_ok and end_ok
 
 
@@ -276,21 +304,23 @@ def check_quotes(raw_xml: bytes, quotes: Sequence[str]) -> list[dict[str, object
     items: list[dict[str, object]] = []
     bad: list[dict[str, object]] = []
     for index, quote in enumerate(normalized):
-        found = None
+        # Every section where the quote stands as whole sentences is named, so a sentence
+        # that occurs in two chapters is never shown under only one of them (review S2).
+        titles: list[str] = []
         if quote:
             for title, unit in placed_units:
                 at = unit.find(quote)
                 while at != -1:
                     if _whole_sentences_at(unit, at, quote):
-                        found = title
+                        name = title or "untitled section"
+                        if name not in titles:
+                            titles.append(name)
                         break
                     at = unit.find(quote, at + 1)
-                if found is not None:
-                    break
-        if found is None:
+        if not titles:
             bad.append({"index": index, "quote": quote[:200]})
         else:
-            items.append({"quote": quote, "section": found or "untitled section"})
+            items.append({"quote": quote, "section": "; ".join(titles)})
     if bad:
         raise AnswerIncomplete(
             "a quote is not one or more whole sentences inside one unit of the label",
@@ -334,7 +364,7 @@ def end_marker(raw_xml: bytes) -> str:
 
 def _body_lines(answer_text: str) -> list[str] | None:
     lines = answer_text.split("\n")
-    # The last heading: a summary that repeats the heading cannot move the body's start.
+    # The last heading: a quote that repeats the heading cannot move the body's start.
     starts = [i for i, line in enumerate(lines) if line == BODY_HEADING]
     if not starts:
         return None
@@ -347,7 +377,7 @@ def check_answer(raw_xml: bytes, answer_text: str) -> CheckReport:
     """Rule A, checked more strictly than sealed, on the body alone.
 
     Every unit, every piece of loose text and every image marker of the raw label must be
-    a whole line of the body, as many times as it occurs. The summary and the top block do
+    a whole line of the body, as many times as it occurs. The quotes and the top block do
     not count, and a unit is never satisfied by being part of a longer line. When this
     passes, sealed rule A (each unit a substring of the answer, as often as it occurs) holds.
     The body must also end with the END OF LABEL line, so a cut answer is visible.

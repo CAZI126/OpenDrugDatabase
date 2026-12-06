@@ -235,8 +235,22 @@ This is stricter than the sealed rule A, which only needs each unit somewhere in
 Each quote must be one or more whole sentences inside one unit of the label (it may not start or
 end in the middle of a sentence, so a condition in the same sentence cannot be dropped), with at
 most 12 quotes and 3,000 characters in all. A quote that breaks this rule fails the whole call
-with `ANSWER_INCOMPLETE` and names the bad quote (odd-tracker #40, PREREG_40B: the free-text
-summary of the first design failed the Dev2 run, see seals/pbi40/run/result/RESULT_40.md).
+with `ANSWER_INCOMPLETE`; a quote that is not whole sentences is named in `bad_quotes`
+(odd-tracker #40, PREREG_40B: the free-text summary of the first design failed the Dev2 run,
+see seals/pbi40/run/result/RESULT_40.md). The 3,000 characters count the normalized quotes
+only, not the `- "` and `(section: …)` that ODD adds.
+
+A sentence boundary is a space after `.`, `!` or `?` (closing quote marks allowed, a closing
+parenthesis not), where the next sentence starts with a capital letter, a digit or an opening
+quote, and the word before the period is not an abbreviation (`e.g.`, `U.S.`, `mg.`, `pts.`,
+`approx.`, a single letter, …). A colon is not a boundary. This choice can only make a quote
+fail: a quote that a reader would call whole sentences may still be refused (for example after
+`(see Warnings.)` or `Take once daily.Do not crush.`). Choose another sentence then.
+
+Each quote is listed with every section where it stands as whole sentences, so a sentence that
+occurs in two chapters names both. `quotes` that is not a list of text, or the old `summary`
+argument, returns the error `BAD_QUOTES`. The result carries `schema_version`
+`odd-answer/2.0.0` and `quotes`, the number of quotes listed.
 
 A missing unit, or a whole tool result larger than `max_chars` (the full JSON, not only the text),
 returns the error `ANSWER_INCOMPLETE` instead of a cut or partial answer. Pass your own input

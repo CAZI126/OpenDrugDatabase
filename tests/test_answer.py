@@ -238,3 +238,62 @@ def test_too_many_or_too_long_quotes_fail() -> None:
     with pytest.raises(AnswerIncomplete):
         long = "a" * 3001 + "."
         compose_answer(_label(_section("1", "T", f"<paragraph>{long}</paragraph>")), quotes=[long])
+
+
+def _one(text: str) -> bytes:
+    return _label(_section("34068-7", "DOSAGE", f"<paragraph>{text}</paragraph>"))
+
+
+@pytest.mark.parametrize(
+    ("label_text", "quote"),
+    [
+        # review of PR #19: each of these drops a condition and must fail
+        ("Not approved in the U.S. for use in children.", "Not approved in the U.S."),
+        ("Contraindicated in pts. with severe hepatic impairment.", "Contraindicated in pts."),
+        (
+            "Contraindicated in pts. with severe hepatic impairment.",
+            "with severe hepatic impairment.",
+        ),
+        ("Use caution, e.g. in the elderly, if CrCl is below 30 mL/min.", "Use caution, e.g."),
+        ("The usual dose is 5 mg. daily in adults over 65 years only.", "The usual dose is 5 mg."),
+        ("Approx. 2% of patients died.", "2% of patients died."),
+        ("In patients with hepatic impairment: reduce the dose by 50%.", "reduce the dose by 50%."),
+        ("Take 5 mg (max 10 mg.) only with food.", "Take 5 mg (max 10 mg.)"),
+    ],
+)
+def test_abbreviations_colons_and_parentheses_are_not_sentence_ends(
+    label_text: str, quote: str
+) -> None:
+    with pytest.raises(AnswerIncomplete):
+        compose_answer(_one(label_text), quotes=[quote])
+
+
+@pytest.mark.parametrize(
+    ("label_text", "quote"),
+    [
+        ("Take 2.5 mg daily. Do not crush.", "Do not crush."),
+        ("Take 2.5 mg daily. Do not crush.", "Take 2.5 mg daily."),
+        ('Patients said "stop." Monitor INR weekly.', "Monitor INR weekly."),
+        ("Is it safe? Yes, in adults.", "Is it safe?"),
+    ],
+)
+def test_real_sentence_ends_still_pass(label_text: str, quote: str) -> None:
+    assert compose_answer(_one(label_text), quotes=[quote]).check.ok
+
+
+def test_a_sentence_in_two_chapters_names_both() -> None:
+    label = _label(
+        _section("34081-0", "Pediatric Use", "<paragraph>Not recommended.</paragraph>")
+        + _section("88829-7", "Hepatic Impairment", "<paragraph>Not recommended.</paragraph>")
+    )
+    text = compose_answer(label, quotes=["Not recommended."]).text
+    assert '(section: Pediatric Use; Hepatic Impairment)' in text
+
+
+def test_mcp_quotes_must_be_a_list_of_text_and_summary_is_refused() -> None:
+    from odd.mcp.server import dispatch
+
+    for bad in ({"set_id": "x", "quotes": "Use."}, {"set_id": "x", "quotes": [None]},
+                {"set_id": "x", "summary": "S."}):
+        result = dispatch(OddTools(data_root=Path("/nonexistent")), "odd_compose_answer", bad)
+        assert result["error"]["code"] == "BAD_QUOTES"
