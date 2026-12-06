@@ -303,30 +303,24 @@ def test_mcp_quotes_must_be_a_list_of_text_and_summary_is_refused() -> None:
 
 
 # --- #44: table rows rebuilt after the cells (Codex review D-01..D-07) -------------
-from odd.answer import TABLE_ROWS_HEADING, _units_and_media  # noqa: E402
+from xml.etree import ElementTree  # noqa: E402
+
+from odd.answer import TABLE_ROWS_HEADING, _table_row_lines, _units_and_media  # noqa: E402
 
 
 def _rows(table_xml: str) -> list[str]:
-    """The lines ODD writes after the table's cells: the rebuilt block or the skip note.
+    """The lines ODD adds after one table: its rebuilt rows, or the skip note (D3-02).
 
-    A rebuilt line always holds " | " (one-column tables get none), so the block ends at
-    the first line without it; no blank line is assumed after a table (Codex D2-04).
+    The answer is composed and checked too; the rows are taken from the function that
+    writes them, so a paragraph after the table is never counted as a row.
     """
 
     answer = compose_answer(_label(_section("34068-7", "DOSAGE", table_xml)))
     assert answer.check.ok
-    body = answer.text.split(BODY_HEADING, 1)[1].splitlines()
-    for n, line in enumerate(body):
-        if line == TABLE_ROWS_HEADING:
-            out: list[str] = []
-            for rest in body[n + 1 :]:
-                if " | " not in rest:
-                    break
-                out.append(rest)
-            return out
-        if line.startswith("[table rows not rebuilt by ODD:"):
-            return [line]
-    return []
+    lines = _table_row_lines(ElementTree.fromstring(table_xml))
+    for line in lines:
+        assert line in answer.text.splitlines()
+    return lines[1:] if lines and lines[0] == TABLE_ROWS_HEADING else lines
 
 
 RENAL_TABLE = (
@@ -496,3 +490,26 @@ def test_a_rebuilt_row_equal_to_a_label_line_stops_the_rebuild() -> None:
     assert "[table rows not rebuilt by ODD: a rebuilt row equals a line of the label" in answer.text
     cut = answer.text.replace("\nA | B\n", "\n", 1)
     assert not check_answer(label, cut).ok
+
+
+def test_a_rebuilt_row_with_an_empty_end_cell_is_compared_as_check_answer_sees_it() -> None:
+    # D3-01: "A | " and "| B" normalize to "A |" and "| B"
+    cases = (("A |", "<tr><td>A</td><td/></tr>"), ("| B", "<tr><td/><td>B</td></tr>"))
+    for paragraph, row in cases:
+        label = _label(
+            _section(
+                "34068-7",
+                "DOSAGE",
+                f"<paragraph>{paragraph}</paragraph>"
+                f"<table><tr><td>X</td><td>Y</td></tr>{row}</table>",
+            )
+        )
+        answer = compose_answer(label)
+        cut = answer.text.replace(f"\n{paragraph}\n", "\n", 1)
+        assert not check_answer(label, cut).ok, paragraph
+
+
+def test_a_footnote_between_a_line_break_does_not_stop_the_rebuild() -> None:
+    # D3-03: shown as "1 [note] 5", the numbers never join
+    rows = _rows("<table><tr><td>1<footnote>note</footnote><br/>5</td><td>X</td></tr></table>")
+    assert rows == ["1 [note] 5 | X"]

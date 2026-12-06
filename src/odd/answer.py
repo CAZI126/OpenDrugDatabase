@@ -255,8 +255,8 @@ _BLOCKS = ("paragraph", "item")
 
 
 def _flat(element: ElementTree.Element, gap: str) -> str:
-    """The element's words, footnotes left out, with ``gap`` at each line break and
-    around each paragraph or item."""
+    """The element's words, with ``gap`` at each line break and around each paragraph or
+    item; a footnote or a reference to one counts as a space, as it is shown."""
 
     parts = [element.text or ""]
     for child in element:
@@ -265,7 +265,9 @@ def _flat(element: ElementTree.Element, gap: str) -> str:
             parts.append(gap)
         elif name in _BLOCKS:
             parts += [gap, _flat(child, gap), gap]
-        elif name != "footnote":
+        elif name in ("footnote", "footnoteRef"):
+            parts.append(" ")  # shown as " [ ... ] ": it always separates (D3-03)
+        else:
             parts.append(_flat(child, gap))
         parts.append(child.tail or "")
     return "".join(parts)
@@ -365,16 +367,25 @@ def _table_row_lines(
     try:
         grid = _grid(table)
     except _Skip as reason:
-        return [TABLE_NOT_REBUILT.format(reason=reason)]
+        note = TABLE_NOT_REBUILT.format(reason=reason)
+        return [] if normalize(note) in label_lines else [note]
     width = max((len(r) for r in grid), default=0)
     if width < 2:
         return []  # one column: nothing to keep together, and the line would equal a cell
     rows = [" | ".join(r + [""] * (width - len(r))) for r in grid if any(r)]
-    if any(row in label_lines for row in rows):
-        # D2-03: a rebuilt line equal to a line the label needs could stand in for it
-        # in check_answer's count and hide that line going missing.
-        return [TABLE_NOT_REBUILT.format(reason="a rebuilt row equals a line of the label")]
-    return [TABLE_ROWS_HEADING, *rows] if rows else []
+    if not rows:
+        return []
+    return _not_a_label_line([TABLE_ROWS_HEADING, *rows], label_lines)
+
+
+def _not_a_label_line(lines: list[str], label_lines: frozenset[str]) -> list[str]:
+    """D2-03 / D3-01: no added line may equal, once normalized as check_answer does, a
+    line the label needs; it could stand in for that line in the count."""
+
+    if not any(normalize(line) in label_lines for line in lines):
+        return lines
+    note = TABLE_NOT_REBUILT.format(reason="a rebuilt row equals a line of the label")
+    return [] if normalize(note) in label_lines else [note]
 
 
 def _render_lines(
