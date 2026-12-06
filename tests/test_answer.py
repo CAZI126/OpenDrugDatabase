@@ -300,3 +300,248 @@ def test_mcp_quotes_must_be_a_list_of_text_and_summary_is_refused() -> None:
                 {"set_id": "x", "summary": "S."}, {"set_id": "x", "quotes": ""}):
         result = dispatch(OddTools(data_root=Path("/nonexistent")), "odd_compose_answer", bad)
         assert result["error"]["code"] == "BAD_QUOTES"
+
+
+# --- #44: table rows rebuilt after the cells (Codex review D-01..D-07) -------------
+from xml.etree import ElementTree  # noqa: E402
+
+from odd.answer import TABLE_ROWS_HEADING, _table_row_lines, _units_and_media  # noqa: E402
+
+
+def _rows(table_xml: str) -> list[str]:
+    """The lines ODD adds after one table: its rebuilt rows, or the skip note (D3-02).
+
+    The answer is composed and checked too; the rows are taken from the function that
+    writes them, so a paragraph after the table is never counted as a row.
+    """
+
+    answer = compose_answer(_label(_section("34068-7", "DOSAGE", table_xml)))
+    assert answer.check.ok
+    lines = _table_row_lines(ElementTree.fromstring(table_xml))
+    for line in lines:
+        assert line in answer.text.splitlines()
+    return lines[1:] if lines and lines[0] == TABLE_ROWS_HEADING else lines
+
+
+RENAL_TABLE = (
+    "<table>"
+    "<tr><th>CrCl (mL/min)</th><th>Daily dose</th><th>Dose A</th><th>Dose B</th></tr>"
+    "<tr><td>&gt;30 to 59</td><td>400 to 1400</td><td>200 BID</td><td>300 BID</td></tr>"
+    '<tr><td>15<footnote>Reduce below 15.</footnote></td><td>100 to 300</td>'
+    "<td>100 QD</td><td>125 QD</td></tr>"
+    '<tr><td colspan="2">Hemodialysis</td><td>125</td><td>150</td></tr>'
+    "</table>"
+)
+
+
+def test_a_renal_table_keeps_every_dose_in_its_row_and_column() -> None:
+    # D-07: the whole block, in order, with empty cells; swapping Dose A and B must fail.
+    assert _rows(RENAL_TABLE) == [
+        "CrCl (mL/min) | Daily dose | Dose A | Dose B",
+        ">30 to 59 | 400 to 1400 | 200 BID | 300 BID",
+        "15 [Reduce below 15.] | 100 to 300 | 100 QD | 125 QD",
+        "Hemodialysis |  | 125 | 150",
+    ]
+
+
+def test_a_cell_spanning_rows_and_columns_reserves_every_place() -> None:
+    # D-01
+    table = (
+        '<table><tr><td rowspan="2" colspan="2">G</td><td>A</td></tr>'
+        "<tr><td>B</td></tr></table>"
+    )
+    assert _rows(table) == ["G |  | A", "G |  | B"]
+
+
+def test_a_row_with_no_cells_still_uses_up_a_spanning_cell() -> None:
+    # D-02
+    table = (
+        '<table><tr><td>X</td><td rowspan="2">G</td></tr><tr/>'
+        "<tr><td>B</td><td>C</td></tr></table>"
+    )
+    assert _rows(table) == ["X | G", " | G", "B | C"]
+
+
+def test_a_table_inside_a_table_is_not_rebuilt() -> None:
+    # D-03: 1 and 25 must never become 125
+    table = (
+        "<table><tr><td><table><tr><td>1</td><td>25</td></tr></table></td>"
+        "<td>X</td></tr></table>"
+    )
+    rows = _rows(table)
+    assert rows == ["[table rows not rebuilt by ODD: a table inside the table; "
+                    "read the cells above]"]
+    assert not any("125" in line for line in rows)
+
+
+def test_a_footnote_never_joins_the_words_around_it() -> None:
+    # D-04: 1 and 5 must never become 15
+    rows = _rows("<table><tr><td>1<footnote>note</footnote>5</td><td>X</td></tr></table>")
+    assert rows == ["1 [note] 5 | X"]
+
+
+def test_a_footnote_pointed_to_is_written_out_and_one_outside_stops_the_rebuild() -> None:
+    table = (
+        '<table><tr><td>Dose<footnote ID="F1">After dialysis.</footnote></td><td>A</td></tr>'
+        '<tr><td>HD</td><td>125<footnoteRef IDREF="F1"/></td></tr></table>'
+    )
+    assert _rows(table) == ["Dose [After dialysis.] | A", "HD | 125 [After dialysis.]"]
+    rows = _rows('<table><tr><td>15<footnoteRef IDREF="F9"/></td><td>X</td></tr></table>')
+    assert rows[0].startswith("[table rows not rebuilt by ODD:")
+
+
+def test_a_span_that_leaves_its_row_group_stops_the_rebuild() -> None:
+    # D-05
+    table = (
+        '<table><thead><tr><th rowspan="2">H</th><th>A</th></tr></thead>'
+        "<tbody><tr><td>B</td></tr></tbody></table>"
+    )
+    assert _rows(table)[0].startswith("[table rows not rebuilt by ODD:")
+    zero = '<table><tr><td rowspan="0">G</td><td>A</td></tr></table>'
+    assert _rows(zero)[0].startswith("[table rows not rebuilt by ODD:")
+
+
+def test_a_separator_in_a_cell_or_a_huge_span_stops_the_rebuild() -> None:
+    # D-06
+    assert _rows("<table><tr><td>a|b</td><td>c</td></tr></table>")[0].startswith(
+        "[table rows not rebuilt by ODD:"
+    )
+    huge = '<table><tr><td colspan="100000">G</td><td>A</td></tr></table>'
+    assert _rows(huge)[0].startswith("[table rows not rebuilt by ODD:")
+
+
+def test_a_one_column_table_gets_no_rebuilt_lines() -> None:
+    # a rebuilt line equal to a cell line could hide a missing cell from the count
+    assert _rows("<table><tr><td>5 mg</td></tr><tr><td>10 mg</td></tr></table>") == []
+
+
+def _old_render_section(section, label_lines=frozenset()):  # type: ignore[no-untyped-def]
+    """The renderer before #44, kept here to compare whole answers (Codex D2-04)."""
+
+    lines: list[str] = []
+    for kind, value in _units_and_media(section):
+        text = value if kind == "media" else normalize(value)
+        if text:
+            lines.append(text)
+    return lines
+
+
+def test_without_the_rebuilt_blocks_the_answer_is_the_same_as_before(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import odd.answer as answer_module
+
+    label = _label(
+        _section(
+            "34068-7",
+            "DOSAGE",
+            "<paragraph>Before.</paragraph>"
+            + RENAL_TABLE
+            + "<paragraph>After the first table.</paragraph>"
+            + "<table><tr><td>a|b</td><td>c</td></tr></table>"
+            + "<paragraph>After the second table.</paragraph>",
+        )
+        + _section("34081-0", "PEDS", "<paragraph>Keep out of reach.</paragraph>")
+    )
+    with_rows = compose_answer(label).text
+    assert TABLE_ROWS_HEADING in with_rows
+    with monkeypatch.context() as patch:
+        patch.setattr(answer_module, "_table_row_lines", lambda *args, **kwargs: [])
+        rows_off = compose_answer(label).text
+    with monkeypatch.context() as patch:
+        patch.setattr(answer_module, "_render_section", _old_render_section)
+        before = compose_answer(label).text
+    assert rows_off == before
+
+
+def test_a_line_break_or_two_paragraphs_in_a_cell_stops_the_rebuild() -> None:
+    # D2-01: 1 and 5 must never become 15 in the rebuilt view
+    for cell in ("1<br/>5", "<paragraph>1</paragraph><paragraph>5</paragraph>"):
+        rows = _rows(f"<table><tr><td>{cell}</td><td>X</td></tr></table>")
+        assert rows[0].startswith("[table rows not rebuilt by ODD:"), cell
+    note = '<table><tr><td>A<footnote ID="F">1<br/>5</footnote></td><td>X</td></tr></table>'
+    assert _rows(note)[0].startswith("[table rows not rebuilt by ODD:")
+
+
+def test_a_footnote_with_a_reference_inside_or_a_shared_id_stops_the_rebuild() -> None:
+    # D2-02
+    inside = (
+        '<table><tr><td>A<footnote ID="F">See<footnoteRef IDREF="out"/></footnote></td>'
+        "<td>X</td></tr></table>"
+    )
+    assert _rows(inside)[0].startswith("[table rows not rebuilt by ODD:")
+    twice = (
+        '<table><tr><td>A<footnote ID="F">one</footnote></td>'
+        '<td>B<footnote ID="F">two</footnote></td></tr></table>'
+    )
+    assert _rows(twice)[0].startswith("[table rows not rebuilt by ODD:")
+
+
+def test_a_rebuilt_row_equal_to_a_label_line_stops_the_rebuild() -> None:
+    # D2-03: deleting the paragraph "A | B" must not be hidden by a rebuilt row "A | B"
+    label = _label(
+        _section(
+            "34068-7",
+            "DOSAGE",
+            "<paragraph>A | B</paragraph><table><tr><td>A</td><td>B</td></tr></table>",
+        )
+    )
+    answer = compose_answer(label)
+    assert "[table rows not rebuilt by ODD: a rebuilt row equals a line of the label" in answer.text
+    cut = answer.text.replace("\nA | B\n", "\n", 1)
+    assert not check_answer(label, cut).ok
+
+
+def test_a_rebuilt_row_with_an_empty_end_cell_is_compared_as_check_answer_sees_it() -> None:
+    # D3-01: "A | " and "| B" normalize to "A |" and "| B"
+    cases = (("A |", "<tr><td>A</td><td/></tr>"), ("| B", "<tr><td/><td>B</td></tr>"))
+    for paragraph, row in cases:
+        label = _label(
+            _section(
+                "34068-7",
+                "DOSAGE",
+                f"<paragraph>{paragraph}</paragraph>"
+                f"<table><tr><td>X</td><td>Y</td></tr>{row}</table>",
+            )
+        )
+        answer = compose_answer(label)
+        cut = answer.text.replace(f"\n{paragraph}\n", "\n", 1)
+        assert not check_answer(label, cut).ok, paragraph
+
+
+def test_a_footnote_between_a_line_break_does_not_stop_the_rebuild() -> None:
+    # D3-03: shown as "1 [note] 5", the numbers never join
+    rows = _rows("<table><tr><td>1<footnote>note</footnote><br/>5</td><td>X</td></tr></table>")
+    assert rows == ["1 [note] 5 | X"]
+
+
+def test_the_rebuilt_block_sits_right_after_its_table_in_order() -> None:
+    # D4-01: the whole run "cells -> heading -> every row in order -> next paragraph"
+    label = _label(
+        _section(
+            "34068-7",
+            "DOSAGE",
+            "<table><tr><td>H1</td><td>H2</td></tr><tr><td>A</td><td>B</td></tr>"
+            "<tr><td>C</td><td>D</td></tr></table><paragraph>C | E</paragraph>",
+        )
+    )
+    answer = compose_answer(label)
+    assert answer.check.ok
+    body = answer.text.split(BODY_HEADING, 1)[1].splitlines()
+    start = body.index("H1")
+    assert body[start : start + 10] == [
+        "H1",
+        "H2",
+        "A",
+        "B",
+        "C",
+        "D",
+        TABLE_ROWS_HEADING,
+        "H1 | H2",
+        "A | B",
+        "C | D",
+    ]
+    # The label's own paragraph comes next. It holds " | " too, so a reader that ends the
+    # block at the first line without " | " would wrongly take it as a row. (A paragraph
+    # equal to a rebuilt row stops the rebuild instead: D2-03.)
+    assert body[start + 10] == "C | E"

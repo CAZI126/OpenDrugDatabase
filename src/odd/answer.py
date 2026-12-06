@@ -199,13 +199,228 @@ def order_sections(
     return first + remaining
 
 
-def _render_section(section: ElementTree.Element) -> list[str]:
-    lines: list[str] = []
-    for kind, value in _units_and_media(section):
-        text = value if kind == "media" else normalize(value)
-        if text:
-            lines.append(text)
+TABLE_ROWS_HEADING = (
+    "[table rows rebuilt by ODD from the cells above: ODD added only the | separators "
+    "and the [ ] around a footnote where it sits or is pointed to; "
+    "a cell spanning rows is repeated, a cell spanning columns leaves the next columns empty]"
+)
+TABLE_NOT_REBUILT = "[table rows not rebuilt by ODD: {reason}; read the cells above]"
+MAX_SPAN = 50
+_ROW_GROUPS = ("thead", "tbody", "tfoot")
+
+
+class _Skip(Exception):
+    """This table cannot be rebuilt safely; the cell lines above stay the only view."""
+
+
+def _span(cell: ElementTree.Element, name: str) -> int:
+    raw = cell.attrib.get(name)
+    if raw is None:
+        return 1
+    try:
+        value = int(raw.strip())
+    except ValueError:
+        raise _Skip(f"{name}={raw!r} is not a number") from None
+    if value < 1 or value > MAX_SPAN:
+        raise _Skip(f"{name}={value} is outside 1 to {MAX_SPAN}")
+    return value
+
+
+def _row_groups(table: ElementTree.Element) -> list[list[ElementTree.Element]]:
+    """Rows of this table by group (thead / tbody / tfoot; bare rows form one group)."""
+
+    groups: list[list[ElementTree.Element]] = []
+    bare: list[ElementTree.Element] = []
+    for child in table:
+        name = _local(child.tag)
+        if name == "tr":
+            bare.append(child)
+            continue
+        if bare:
+            groups.append(bare)
+            bare = []
+        if name in _ROW_GROUPS:
+            rows = [r for r in child if _local(r.tag) == "tr"]
+            if len(rows) != sum(1 for _ in child.iter() if _local(_.tag) == "tr"):
+                raise _Skip("a row is not directly inside its row group")
+            groups.append(rows)
+        elif any(_local(e.tag) == "tr" for e in child.iter()):
+            raise _Skip(f"rows inside <{name}>")
+    if bare:
+        groups.append(bare)
+    return groups
+
+
+_BLOCKS = ("paragraph", "item")
+
+
+def _flat(element: ElementTree.Element, gap: str) -> str:
+    """The element's words, with ``gap`` at each line break and around each paragraph or
+    item; a footnote or a reference to one counts as a space, as it is shown."""
+
+    parts = [element.text or ""]
+    for child in element:
+        name = _local(child.tag)
+        if name == "br":
+            parts.append(gap)
+        elif name in _BLOCKS:
+            parts += [gap, _flat(child, gap), gap]
+        elif name in ("footnote", "footnoteRef"):
+            parts.append(" ")  # shown as " [ ... ] ": it always separates (D3-03)
+        else:
+            parts.append(_flat(child, gap))
+        parts.append(child.tail or "")
+    return "".join(parts)
+
+
+def _one_block(element: ElementTree.Element, what: str) -> None:
+    """Skip when words meet across a line break or a paragraph with no space (D2-01).
+
+    The cell lines above join such words today ("1<br/>5" becomes "15", #45); the
+    rebuilt view must not show that joined text as a clean row. Blocks that already
+    have space between them (most labels) read the same either way and are kept.
+    """
+
+    if normalize(_flat(element, "")) != normalize(_flat(element, " ")):
+        raise _Skip(f"words meet across a line break or paragraph inside a {what}")
+
+
+def _cell_text(cell: ElementTree.Element, notes: dict[str, str]) -> str:
+    """A cell's words with each footnote kept in [ ] where it sits (#44, Codex D-04).
+
+    Taking a footnote out could join the words around it into a new number, so it
+    stays, marked. A reference to a footnote of the same table is written out the same
+    way (its own words, in [ ]); a reference to anything else cannot be shown: skip.
+    """
+
+    def walk(element: ElementTree.Element) -> str:
+        parts = [element.text or ""]
+        for child in element:
+            name = _local(child.tag)
+            if name == "footnote":
+                parts.append(f" [{normalize(''.join(child.itertext()))}] ")
+            elif name == "footnoteRef":
+                target = notes.get(child.attrib.get("IDREF", ""))
+                if target is None:
+                    raise _Skip("a cell points to a footnote outside the table")
+                parts.append(f" [{target}] ")
+            else:
+                parts.append(walk(child))
+            parts.append(child.tail or "")
+        return "".join(parts)
+
+    _one_block(cell, "cell")
+    text = normalize(walk(cell))
+    if "|" in text:
+        raise _Skip("a cell contains the | separator")
+    return text
+
+
+def _grid(table: ElementTree.Element) -> list[list[str]]:
+    if any(_local(e.tag) == "table" for e in table.iter() if e is not table):
+        raise _Skip("a table inside the table")
+    notes: dict[str, str] = {}
+    for note in (e for e in table.iter() if _local(e.tag) == "footnote"):
+        if any(_local(e.tag) in ("footnote", "footnoteRef") for e in note.iter() if e is not note):
+            raise _Skip("a footnote holds another footnote or a reference")  # D2-02
+        _one_block(note, "footnote")
+        key = note.attrib.get("ID")
+        if key is None:
+            continue
+        if key in notes:
+            raise _Skip("two footnotes share one ID")  # D2-02
+        notes[key] = normalize("".join(note.itertext()))
+    lines: list[list[str]] = []
+    for group in _row_groups(table):
+        taken: dict[tuple[int, int], str] = {}
+        for r, row in enumerate(group):
+            column = 0
+            for cell in (c for c in row if _local(c.tag) in ("td", "th")):
+                while (r, column) in taken:
+                    column += 1
+                text = _cell_text(cell, notes)
+                colspan, rowspan = _span(cell, "colspan"), _span(cell, "rowspan")
+                if r + rowspan > len(group):
+                    raise _Skip("a cell spans past the end of its row group")
+                for i in range(rowspan):
+                    for j in range(colspan):
+                        if (r + i, column + j) in taken:
+                            raise _Skip("two cells claim the same place")
+                        taken[(r + i, column + j)] = text if j == 0 else ""
+                column += colspan
+        width = 1 + max((c for _, c in taken), default=-1)
+        for r in range(len(group)):
+            lines.append([taken.get((r, c), "") for c in range(width)])
     return lines
+
+
+def _table_row_lines(
+    table: ElementTree.Element, label_lines: frozenset[str] = frozenset()
+) -> list[str]:
+    """#44: one line per table row, so a dose stays with its row and its column.
+
+    The cells themselves are still written one per line above this block (sealed rule A);
+    these lines are an extra view and never equal a cell line (they always hold " | ").
+    Any table that cannot be laid out for certain is not rebuilt (Codex review D-01..D-06).
+    """
+
+    try:
+        grid = _grid(table)
+    except _Skip as reason:
+        note = TABLE_NOT_REBUILT.format(reason=reason)
+        return [] if normalize(note) in label_lines else [note]
+    width = max((len(r) for r in grid), default=0)
+    if width < 2:
+        return []  # one column: nothing to keep together, and the line would equal a cell
+    rows = [" | ".join(r + [""] * (width - len(r))) for r in grid if any(r)]
+    if not rows:
+        return []
+    return _not_a_label_line([TABLE_ROWS_HEADING, *rows], label_lines)
+
+
+def _not_a_label_line(lines: list[str], label_lines: frozenset[str]) -> list[str]:
+    """D2-03 / D3-01: no added line may equal, once normalized as check_answer does, a
+    line the label needs; it could stand in for that line in the count."""
+
+    if not any(normalize(line) in label_lines for line in lines):
+        return lines
+    note = TABLE_NOT_REBUILT.format(reason="a rebuilt row equals a line of the label")
+    return [] if normalize(note) in label_lines else [note]
+
+
+def _render_lines(
+    element: ElementTree.Element, label_lines: frozenset[str] = frozenset()
+) -> Iterator[str]:
+    """Like _units_and_media, but a table is followed by its rows rebuilt (#44)."""
+
+    if _local(element.tag) == "table":
+        for kind, value in _units_and_media(element):
+            text = value if kind == "media" else normalize(value)
+            if text:
+                yield text
+        yield from _table_row_lines(element, label_lines)
+        return
+    name = _local(element.tag)
+    if name in UNIT_TAGS:
+        text = normalize("".join(element.itertext()))
+        if text:
+            yield text
+        return
+    if name == MEDIA_TAG:
+        yield _media_marker(element)
+        return
+    if element.text and element.text.strip() and normalize(element.text):
+        yield normalize(element.text)
+    for child in element:
+        yield from _render_lines(child, label_lines)
+        if child.tail and child.tail.strip() and normalize(child.tail):
+            yield normalize(child.tail)
+
+
+def _render_section(
+    section: ElementTree.Element, label_lines: frozenset[str] = frozenset()
+) -> list[str]:
+    return list(_render_lines(section, label_lines))
 
 
 # --- #40-B: quotes-only summary (PREREG_40B) ---------------------------------
@@ -456,8 +671,9 @@ def compose_answer(
         "",
         BODY_HEADING,
     ]
+    label_lines = frozenset((*parts.units, *parts.loose, *(normalize(m) for m in parts.media)))
     for section in order_sections(parts.sections, question_type):
-        lines += _render_section(section)
+        lines += _render_section(section, label_lines)
         lines.append("")
     lines.append(end_marker(raw_xml))
     text = "\n".join(lines)
