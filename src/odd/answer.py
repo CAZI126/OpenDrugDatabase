@@ -200,92 +200,136 @@ def order_sections(
 
 
 TABLE_ROWS_HEADING = (
-    "[table rows rebuilt by ODD from the cells above: ODD added only the | separators; "
-    "a cell spanning rows is repeated, a cell spanning columns leaves the next columns empty, "
-    "footnotes are left out here and stay in the cell lines above]"
+    "[table rows rebuilt by ODD from the cells above: ODD added only the | separators "
+    "and the [ ] around a footnote where it sits or is pointed to; "
+    "a cell spanning rows is repeated, a cell spanning columns leaves the next columns empty]"
 )
+TABLE_NOT_REBUILT = "[table rows not rebuilt by ODD: {reason}; read the cells above]"
+MAX_SPAN = 50
+_ROW_GROUPS = ("thead", "tbody", "tfoot")
+
+
+class _Skip(Exception):
+    """This table cannot be rebuilt safely; the cell lines above stay the only view."""
 
 
 def _span(cell: ElementTree.Element, name: str) -> int:
-    try:
-        value = int(cell.attrib.get(name, "1"))
-    except ValueError:
+    raw = cell.attrib.get(name)
+    if raw is None:
         return 1
-    return value if value > 1 else 1
+    try:
+        value = int(raw.strip())
+    except ValueError:
+        raise _Skip(f"{name}={raw!r} is not a number") from None
+    if value < 1 or value > MAX_SPAN:
+        raise _Skip(f"{name}={value} is outside 1 to {MAX_SPAN}")
+    return value
 
 
-def _own_rows(table: ElementTree.Element) -> list[ElementTree.Element]:
-    """The tr elements of this table, in document order, without rows of nested tables."""
+def _row_groups(table: ElementTree.Element) -> list[list[ElementTree.Element]]:
+    """Rows of this table by group (thead / tbody / tfoot; bare rows form one group)."""
 
-    rows: list[ElementTree.Element] = []
+    groups: list[list[ElementTree.Element]] = []
+    bare: list[ElementTree.Element] = []
+    for child in table:
+        name = _local(child.tag)
+        if name == "tr":
+            bare.append(child)
+            continue
+        if bare:
+            groups.append(bare)
+            bare = []
+        if name in _ROW_GROUPS:
+            rows = [r for r in child if _local(r.tag) == "tr"]
+            if len(rows) != sum(1 for _ in child.iter() if _local(_.tag) == "tr"):
+                raise _Skip("a row is not directly inside its row group")
+            groups.append(rows)
+        elif any(_local(e.tag) == "tr" for e in child.iter()):
+            raise _Skip(f"rows inside <{name}>")
+    if bare:
+        groups.append(bare)
+    return groups
 
-    def walk(element: ElementTree.Element) -> None:
+
+def _cell_text(cell: ElementTree.Element, notes: dict[str, str]) -> str:
+    """A cell's words with each footnote kept in [ ] where it sits (#44, Codex D-04).
+
+    Taking a footnote out could join the words around it into a new number, so it
+    stays, marked. A reference to a footnote of the same table is written out the same
+    way (its own words, in [ ]); a reference to anything else cannot be shown: skip.
+    """
+
+    def walk(element: ElementTree.Element) -> str:
+        parts = [element.text or ""]
         for child in element:
             name = _local(child.tag)
-            if name == "table":
-                continue
-            if name == "tr":
-                rows.append(child)
-                continue
-            walk(child)
+            if name == "footnote":
+                parts.append(f" [{normalize(''.join(child.itertext()))}] ")
+            elif name == "footnoteRef":
+                target = notes.get(child.attrib.get("IDREF", ""))
+                if target is None:
+                    raise _Skip("a cell points to a footnote outside the table")
+                parts.append(f" [{target}] ")
+            else:
+                parts.append(walk(child))
+            parts.append(child.tail or "")
+        return "".join(parts)
 
-    walk(table)
-    return rows
-
-
-def _text_without_footnotes(element: ElementTree.Element) -> str:
-    """A cell's own words. A footnote inside it is left out of the row view only:
-    its text is already in the answer as part of the cell's own line above."""
-
-    parts = [element.text or ""]
-    for child in element:
-        if _local(child.tag) != "footnote":
-            parts.append(_text_without_footnotes(child))
-        parts.append(child.tail or "")
-    return "".join(parts)
-
-
-def _take(pending: dict[int, tuple[str, int]], column: int) -> str:
-    """Fill one slot from a cell spanning rows above, and count that row off."""
-
-    text, left = pending[column]
-    if left <= 1:
-        del pending[column]
-    else:
-        pending[column] = (text, left - 1)
+    text = normalize(walk(cell))
+    if "|" in text:
+        raise _Skip("a cell contains the | separator")
     return text
+
+
+def _grid(table: ElementTree.Element) -> list[list[str]]:
+    if any(_local(e.tag) == "table" for e in table.iter() if e is not table):
+        raise _Skip("a table inside the table")
+    notes = {
+        e.attrib["ID"]: normalize("".join(e.itertext()))
+        for e in table.iter()
+        if _local(e.tag) == "footnote" and "ID" in e.attrib
+    }
+    lines: list[list[str]] = []
+    for group in _row_groups(table):
+        taken: dict[tuple[int, int], str] = {}
+        for r, row in enumerate(group):
+            column = 0
+            for cell in (c for c in row if _local(c.tag) in ("td", "th")):
+                while (r, column) in taken:
+                    column += 1
+                text = _cell_text(cell, notes)
+                colspan, rowspan = _span(cell, "colspan"), _span(cell, "rowspan")
+                if r + rowspan > len(group):
+                    raise _Skip("a cell spans past the end of its row group")
+                for i in range(rowspan):
+                    for j in range(colspan):
+                        if (r + i, column + j) in taken:
+                            raise _Skip("two cells claim the same place")
+                        taken[(r + i, column + j)] = text if j == 0 else ""
+                column += colspan
+        width = 1 + max((c for _, c in taken), default=-1)
+        for r in range(len(group)):
+            lines.append([taken.get((r, c), "") for c in range(width)])
+    return lines
 
 
 def _table_row_lines(table: ElementTree.Element) -> list[str]:
     """#44: one line per table row, so a dose stays with its row and its column.
 
     The cells themselves are still written one per line above this block (sealed rule A);
-    these lines are an extra view. ODD adds no words: only " | " between cells.
+    these lines are an extra view and never equal a cell line (they always hold " | ").
+    Any table that cannot be laid out for certain is not rebuilt (Codex review D-01..D-06).
     """
 
-    pending: dict[int, tuple[str, int]] = {}  # column -> (text, rows still to fill)
-    lines: list[str] = []
-    for row in _own_rows(table):
-        slots: list[str] = []
-        column = 0
-        cells = [c for c in row if _local(c.tag) in ("td", "th")]
-        for cell in cells:
-            while column in pending:
-                slots.append(_take(pending, column))
-                column += 1
-            text = normalize(_text_without_footnotes(cell))
-            colspan, rowspan = _span(cell, "colspan"), _span(cell, "rowspan")
-            slots.append(text)
-            if rowspan > 1:
-                pending[column] = (text, rowspan - 1)
-            slots += [""] * (colspan - 1)
-            column += colspan
-        while column in pending:
-            slots.append(_take(pending, column))
-            column += 1
-        if any(slots):
-            lines.append(" | ".join(slots))
-    return [TABLE_ROWS_HEADING, *lines] if lines else []
+    try:
+        grid = _grid(table)
+    except _Skip as reason:
+        return [TABLE_NOT_REBUILT.format(reason=reason)]
+    width = max((len(r) for r in grid), default=0)
+    if width < 2:
+        return []  # one column: nothing to keep together, and the line would equal a cell
+    rows = [" | ".join(r + [""] * (width - len(r))) for r in grid if any(r)]
+    return [TABLE_ROWS_HEADING, *rows] if rows else []
 
 
 def _render_lines(element: ElementTree.Element) -> Iterator[str]:

@@ -302,62 +302,145 @@ def test_mcp_quotes_must_be_a_list_of_text_and_summary_is_refused() -> None:
         assert result["error"]["code"] == "BAD_QUOTES"
 
 
-# --- #44: a table loses its rows in the composed answer (pinned defect) ----------
-RENAL = _label(
-    _section(
-        "34068-7",
-        "DOSAGE AND ADMINISTRATION",
-        "<table>"
-        "<tr><th>CrCl (mL/min)</th><th>Dose A</th><th>Dose B</th></tr>"
-        "<tr><td>&gt;30 to 59</td><td>200 BID</td><td>300 BID</td></tr>"
-        "<tr><td>15</td><td>100 QD</td><td>125 QD</td></tr>"
-        "<tr><td>Hemodialysis</td><td>125</td><td>150</td></tr>"
-        "</table>",
-    )
+# --- #44: table rows rebuilt after the cells (Codex review D-01..D-07) -------------
+from odd.answer import TABLE_ROWS_HEADING, _units_and_media  # noqa: E402
+
+
+def _rows(table_xml: str) -> list[str]:
+    """The lines ODD writes after the table's cells: the rebuilt block or the skip note."""
+
+    answer = compose_answer(_label(_section("34068-7", "DOSAGE", table_xml)))
+    assert answer.check.ok
+    body = answer.text.split(BODY_HEADING, 1)[1].splitlines()
+    out: list[str] = []
+    for n, line in enumerate(body):
+        if line == TABLE_ROWS_HEADING:
+            for rest in body[n + 1 :]:
+                if not rest:
+                    break
+                out.append(rest)
+            return out
+        if line.startswith("[table rows not rebuilt by ODD:"):
+            return [line]
+    return out
+
+
+RENAL_TABLE = (
+    "<table>"
+    "<tr><th>CrCl (mL/min)</th><th>Daily dose</th><th>Dose A</th><th>Dose B</th></tr>"
+    "<tr><td>&gt;30 to 59</td><td>400 to 1400</td><td>200 BID</td><td>300 BID</td></tr>"
+    '<tr><td>15<footnote>Reduce below 15.</footnote></td><td>100 to 300</td>'
+    "<td>100 QD</td><td>125 QD</td></tr>"
+    '<tr><td colspan="2">Hemodialysis</td><td>125</td><td>150</td></tr>'
+    "</table>"
 )
 
 
-def test_a_table_row_keeps_its_cells_together() -> None:
-    answer = compose_answer(RENAL)
-    assert answer.check.ok
-    body = answer.text.split(BODY_HEADING, 1)[1].splitlines()
-    # The reader must be able to see that 125 belongs to the 15 row, column "Dose B",
-    # and that the hemodialysis 150 sits in the same column.
-    assert any("15" in line and "125 QD" in line for line in body)
-    assert any("Hemodialysis" in line and "150" in line for line in body)
+def test_a_renal_table_keeps_every_dose_in_its_row_and_column() -> None:
+    # D-07: the whole block, in order, with empty cells; swapping Dose A and B must fail.
+    assert _rows(RENAL_TABLE) == [
+        "CrCl (mL/min) | Daily dose | Dose A | Dose B",
+        ">30 to 59 | 400 to 1400 | 200 BID | 300 BID",
+        "15 [Reduce below 15.] | 100 to 300 | 100 QD | 125 QD",
+        "Hemodialysis |  | 125 | 150",
+    ]
 
 
-def test_a_cell_spanning_rows_and_columns_keeps_the_grid() -> None:
+def test_a_cell_spanning_rows_and_columns_reserves_every_place() -> None:
+    # D-01
+    table = (
+        '<table><tr><td rowspan="2" colspan="2">G</td><td>A</td></tr>'
+        "<tr><td>B</td></tr></table>"
+    )
+    assert _rows(table) == ["G |  | A", "G |  | B"]
+
+
+def test_a_row_with_no_cells_still_uses_up_a_spanning_cell() -> None:
+    # D-02
+    table = (
+        '<table><tr><td>X</td><td rowspan="2">G</td></tr><tr/>'
+        "<tr><td>B</td><td>C</td></tr></table>"
+    )
+    assert _rows(table) == ["X | G", " | G", "B | C"]
+
+
+def test_a_table_inside_a_table_is_not_rebuilt() -> None:
+    # D-03: 1 and 25 must never become 125
+    table = (
+        "<table><tr><td><table><tr><td>1</td><td>25</td></tr></table></td>"
+        "<td>X</td></tr></table>"
+    )
+    rows = _rows(table)
+    assert rows == ["[table rows not rebuilt by ODD: a table inside the table; "
+                    "read the cells above]"]
+    assert not any("125" in line for line in rows)
+
+
+def test_a_footnote_never_joins_the_words_around_it() -> None:
+    # D-04: 1 and 5 must never become 15
+    rows = _rows("<table><tr><td>1<footnote>note</footnote>5</td><td>X</td></tr></table>")
+    assert rows == ["1 [note] 5 | X"]
+
+
+def test_a_footnote_pointed_to_is_written_out_and_one_outside_stops_the_rebuild() -> None:
+    table = (
+        '<table><tr><td>Dose<footnote ID="F1">After dialysis.</footnote></td><td>A</td></tr>'
+        '<tr><td>HD</td><td>125<footnoteRef IDREF="F1"/></td></tr></table>'
+    )
+    assert _rows(table) == ["Dose [After dialysis.] | A", "HD | 125 [After dialysis.]"]
+    rows = _rows('<table><tr><td>15<footnoteRef IDREF="F9"/></td><td>X</td></tr></table>')
+    assert rows[0].startswith("[table rows not rebuilt by ODD:")
+
+
+def test_a_span_that_leaves_its_row_group_stops_the_rebuild() -> None:
+    # D-05
+    table = (
+        '<table><thead><tr><th rowspan="2">H</th><th>A</th></tr></thead>'
+        "<tbody><tr><td>B</td></tr></tbody></table>"
+    )
+    assert _rows(table)[0].startswith("[table rows not rebuilt by ODD:")
+    zero = '<table><tr><td rowspan="0">G</td><td>A</td></tr></table>'
+    assert _rows(zero)[0].startswith("[table rows not rebuilt by ODD:")
+
+
+def test_a_separator_in_a_cell_or_a_huge_span_stops_the_rebuild() -> None:
+    # D-06
+    assert _rows("<table><tr><td>a|b</td><td>c</td></tr></table>")[0].startswith(
+        "[table rows not rebuilt by ODD:"
+    )
+    huge = '<table><tr><td colspan="100000">G</td><td>A</td></tr></table>'
+    assert _rows(huge)[0].startswith("[table rows not rebuilt by ODD:")
+
+
+def test_a_one_column_table_gets_no_rebuilt_lines() -> None:
+    # a rebuilt line equal to a cell line could hide a missing cell from the count
+    assert _rows("<table><tr><td>5 mg</td></tr><tr><td>10 mg</td></tr></table>") == []
+
+
+def test_without_the_rebuilt_blocks_the_body_is_the_same_as_before() -> None:
     label = _label(
-        _section(
-            "34068-7",
-            "DOSAGE",
-            "<table>"
-            '<tr><th rowspan="2">Group</th><th colspan="2">Dose</th></tr>'
-            "<tr><th>A</th><th>B</th></tr>"
-            "<tr><td>Kids</td><td>5 mg</td><td>10 mg</td></tr>"
-            "</table>",
-        )
+        _section("34068-7", "DOSAGE", "<paragraph>Before.</paragraph>" + RENAL_TABLE)
+        + _section("34081-0", "PEDS", "<table><tr><td>a|b</td><td>c</td></tr></table>")
     )
     answer = compose_answer(label)
-    assert answer.check.ok
     body = answer.text.split(BODY_HEADING, 1)[1].splitlines()
-    assert "Group | Dose | " in body
-    assert "Group | A | B" in body
-    assert "Kids | 5 mg | 10 mg" in body
-
-
-def test_a_footnote_stays_in_the_cell_line_but_not_in_the_row_view() -> None:
-    label = _label(
-        _section(
-            "34068-7",
-            "DOSAGE",
-            "<table><tr><td>15<footnote>Reduce below 15.</footnote></td>"
-            "<td>100 QD</td></tr></table>",
-        )
-    )
-    answer = compose_answer(label)
-    assert answer.check.ok
-    body = answer.text.split(BODY_HEADING, 1)[1].splitlines()
-    assert "15Reduce below 15." in body  # the cell's own line, footnote included (rule A)
-    assert "15 | 100 QD" in body
+    kept: list[str] = []
+    skipping = False
+    for line in body:
+        if line == TABLE_ROWS_HEADING:
+            skipping = True
+            continue
+        if skipping and line:
+            continue
+        skipping = False
+        if line.startswith("[table rows not rebuilt by ODD:"):
+            continue
+        kept.append(line)
+    before: list[str] = []
+    for section in parse_label(label).sections:
+        for kind, value in _units_and_media(section):
+            text = value if kind == "media" else normalize(value)
+            if text:
+                before.append(text)
+        before.append("")
+    assert [k for k in kept if k][: len([b for b in before if b])] == [b for b in before if b]
