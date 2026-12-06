@@ -199,13 +199,124 @@ def order_sections(
     return first + remaining
 
 
-def _render_section(section: ElementTree.Element) -> list[str]:
+TABLE_ROWS_HEADING = (
+    "[table rows rebuilt by ODD from the cells above: ODD added only the | separators; "
+    "a cell spanning rows is repeated, a cell spanning columns leaves the next columns empty, "
+    "footnotes are left out here and stay in the cell lines above]"
+)
+
+
+def _span(cell: ElementTree.Element, name: str) -> int:
+    try:
+        value = int(cell.attrib.get(name, "1"))
+    except ValueError:
+        return 1
+    return value if value > 1 else 1
+
+
+def _own_rows(table: ElementTree.Element) -> list[ElementTree.Element]:
+    """The tr elements of this table, in document order, without rows of nested tables."""
+
+    rows: list[ElementTree.Element] = []
+
+    def walk(element: ElementTree.Element) -> None:
+        for child in element:
+            name = _local(child.tag)
+            if name == "table":
+                continue
+            if name == "tr":
+                rows.append(child)
+                continue
+            walk(child)
+
+    walk(table)
+    return rows
+
+
+def _text_without_footnotes(element: ElementTree.Element) -> str:
+    """A cell's own words. A footnote inside it is left out of the row view only:
+    its text is already in the answer as part of the cell's own line above."""
+
+    parts = [element.text or ""]
+    for child in element:
+        if _local(child.tag) != "footnote":
+            parts.append(_text_without_footnotes(child))
+        parts.append(child.tail or "")
+    return "".join(parts)
+
+
+def _take(pending: dict[int, tuple[str, int]], column: int) -> str:
+    """Fill one slot from a cell spanning rows above, and count that row off."""
+
+    text, left = pending[column]
+    if left <= 1:
+        del pending[column]
+    else:
+        pending[column] = (text, left - 1)
+    return text
+
+
+def _table_row_lines(table: ElementTree.Element) -> list[str]:
+    """#44: one line per table row, so a dose stays with its row and its column.
+
+    The cells themselves are still written one per line above this block (sealed rule A);
+    these lines are an extra view. ODD adds no words: only " | " between cells.
+    """
+
+    pending: dict[int, tuple[str, int]] = {}  # column -> (text, rows still to fill)
     lines: list[str] = []
-    for kind, value in _units_and_media(section):
-        text = value if kind == "media" else normalize(value)
+    for row in _own_rows(table):
+        slots: list[str] = []
+        column = 0
+        cells = [c for c in row if _local(c.tag) in ("td", "th")]
+        for cell in cells:
+            while column in pending:
+                slots.append(_take(pending, column))
+                column += 1
+            text = normalize(_text_without_footnotes(cell))
+            colspan, rowspan = _span(cell, "colspan"), _span(cell, "rowspan")
+            slots.append(text)
+            if rowspan > 1:
+                pending[column] = (text, rowspan - 1)
+            slots += [""] * (colspan - 1)
+            column += colspan
+        while column in pending:
+            slots.append(_take(pending, column))
+            column += 1
+        if any(slots):
+            lines.append(" | ".join(slots))
+    return [TABLE_ROWS_HEADING, *lines] if lines else []
+
+
+def _render_lines(element: ElementTree.Element) -> Iterator[str]:
+    """Like _units_and_media, but a table is followed by its rows rebuilt (#44)."""
+
+    if _local(element.tag) == "table":
+        for kind, value in _units_and_media(element):
+            text = value if kind == "media" else normalize(value)
+            if text:
+                yield text
+        yield from _table_row_lines(element)
+        return
+    name = _local(element.tag)
+    if name in UNIT_TAGS:
+        text = normalize("".join(element.itertext()))
         if text:
-            lines.append(text)
-    return lines
+            yield text
+        return
+    if name == MEDIA_TAG:
+        yield _media_marker(element)
+        return
+    if element.text and element.text.strip() and normalize(element.text):
+        yield normalize(element.text)
+    for child in element:
+        yield from _render_lines(child)
+        if child.tail and child.tail.strip() and normalize(child.tail):
+            yield normalize(child.tail)
+
+
+def _render_section(section: ElementTree.Element) -> list[str]:
+    return list(_render_lines(section))
 
 
 # --- #40-B: quotes-only summary (PREREG_40B) ---------------------------------

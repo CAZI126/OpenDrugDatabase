@@ -317,14 +317,6 @@ RENAL = _label(
 )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "#44: _render_section puts every td/th on its own line, so the answer no longer "
-        "says which dose belongs to which row or column. Found in #42 (Q2-h misread a "
-        "column even with the raw label). Kept failing on purpose until #44 is fixed."
-    ),
-)
 def test_a_table_row_keeps_its_cells_together() -> None:
     answer = compose_answer(RENAL)
     assert answer.check.ok
@@ -333,3 +325,39 @@ def test_a_table_row_keeps_its_cells_together() -> None:
     # and that the hemodialysis 150 sits in the same column.
     assert any("15" in line and "125 QD" in line for line in body)
     assert any("Hemodialysis" in line and "150" in line for line in body)
+
+
+def test_a_cell_spanning_rows_and_columns_keeps_the_grid() -> None:
+    label = _label(
+        _section(
+            "34068-7",
+            "DOSAGE",
+            "<table>"
+            '<tr><th rowspan="2">Group</th><th colspan="2">Dose</th></tr>'
+            "<tr><th>A</th><th>B</th></tr>"
+            "<tr><td>Kids</td><td>5 mg</td><td>10 mg</td></tr>"
+            "</table>",
+        )
+    )
+    answer = compose_answer(label)
+    assert answer.check.ok
+    body = answer.text.split(BODY_HEADING, 1)[1].splitlines()
+    assert "Group | Dose | " in body
+    assert "Group | A | B" in body
+    assert "Kids | 5 mg | 10 mg" in body
+
+
+def test_a_footnote_stays_in_the_cell_line_but_not_in_the_row_view() -> None:
+    label = _label(
+        _section(
+            "34068-7",
+            "DOSAGE",
+            "<table><tr><td>15<footnote>Reduce below 15.</footnote></td>"
+            "<td>100 QD</td></tr></table>",
+        )
+    )
+    answer = compose_answer(label)
+    assert answer.check.ok
+    body = answer.text.split(BODY_HEADING, 1)[1].splitlines()
+    assert "15Reduce below 15." in body  # the cell's own line, footnote included (rule A)
+    assert "15 | 100 QD" in body
