@@ -136,7 +136,9 @@ def _unit_text(element: ElementTree.Element) -> str:
 
     Joining the pieces with nothing between them turned "1<br/>5" into "15" and
     "1.73 m2" + "61 to 90 mL/min" into "...m261 to 90" (224 of 3,872 local labels).
-    The evidence slice (core/markup.py plain_text) already separates them this way.
+    Line breaks and paragraph boundaries are separated as the evidence slice
+    (core/markup.py plain_text) separates them. Footnotes and footnote references are
+    not handled the same way there; that difference is #46.
     """
 
     parts = [element.text or ""]
