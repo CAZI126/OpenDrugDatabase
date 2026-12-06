@@ -545,3 +545,34 @@ def test_the_rebuilt_block_sits_right_after_its_table_in_order() -> None:
     # block at the first line without " | " would wrongly take it as a row. (A paragraph
     # equal to a rebuilt row stops the rebuild instead: D2-03.)
     assert body[start + 10] == "C | E"
+
+
+# --- #45: a unit never joins words across a line break, a block or a footnote ------
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "#45: _units_and_media joins a unit's text with nothing between pieces, so "
+        "'1<br/>5' becomes '15'. Found in 224 of 3,872 local labels (1,876 places), "
+        "e.g. '1.73 m2' + '61 to 90 mL/min' read as '...m 261 to 90'. Kept failing "
+        "on purpose until #45 is fixed."
+    ),
+)
+@pytest.mark.parametrize(
+    ("inner", "unit"),
+    [
+        ("<paragraph>Take 1<br/>5 mg</paragraph>", "Take 1 5 mg"),
+        (
+            "<table><tr><td><paragraph>1.73 m<sup>2</sup></paragraph>"
+            "<paragraph>61 to 90 mL/min</paragraph></td></tr></table>",
+            "1.73 m2 61 to 90 mL/min",
+        ),
+        ("<table><tr><td>15<footnote>For x</footnote></td></tr></table>", "15 For x"),
+        ("<list><item>6-7<br/>3 to 4 days</item></list>", "6-7 3 to 4 days"),
+    ],
+)
+def test_a_unit_keeps_a_space_at_every_break(inner: str, unit: str) -> None:
+    label = _label(_section("34068-7", "DOSAGE", inner))
+    assert unit in parse_label(label).units
+    answer = compose_answer(label)
+    assert answer.check.ok
+    assert unit in answer.text.splitlines()
