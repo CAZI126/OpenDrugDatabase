@@ -22,6 +22,7 @@ No tool contains a branch for a particular drug, application, or manufacturer.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -588,12 +589,22 @@ class OddTools:
             )
         except AnswerIncomplete as error:
             raise ToolError("ANSWER_INCOMPLETE", error.message, **error.details) from error
-        return {
+        payload = {
             "status": "ok",
             "set_id": raw.identity.source_document_id,
             "source_version": raw.identity.source_version,
             **answer.as_dict(),
         }
+        size = len(json.dumps(payload, ensure_ascii=False))
+        if max_chars is not None and size > max_chars:
+            # The limit applies to everything sent back, not only the answer text.
+            raise ToolError(
+                "ANSWER_INCOMPLETE",
+                "the whole label does not fit; the answer is not cut, it fails",
+                characters=size,
+                max_chars=max_chars,
+            )
+        return payload
 
     def _archive_digest(self, raw_path: Any) -> str:
         """Re-hash the preserved archive the bundle names, without retrieving it."""

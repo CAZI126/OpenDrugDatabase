@@ -222,10 +222,18 @@ Every image is shown as a named marker that carries the label's own image descri
 `question_type` (pediatric, geriatric, interactions, preg_lact, hepatic, renal, abuse, contra, boxed)
 only moves the matching chapters to the top. Nothing is ever left out.
 
-Before returning, ODD checks the answer against the raw label: every text unit (paragraph, list item,
-table cell, title, caption) must be present as often as it occurs, and every image marker must be
-present. A missing unit, or an answer larger than `max_chars`, returns the error
-`ANSWER_INCOMPLETE` instead of a cut or partial answer.
+Before returning, ODD checks the body of the answer against the raw label:
+- every text unit (paragraph, list item, table cell, title, caption), every piece of text written
+  outside a unit, and every image marker must be a whole line of the body, as often as it occurs;
+- the summary and the top block do not count;
+- the body must end with an `## END OF LABEL` line carrying the raw SHA-256 and the unit count, so
+  a reader can see when an answer was cut on the way.
+
+This is stricter than the sealed rule A, which only needs each unit somewhere in the answer.
+
+A missing unit, or a whole tool result larger than `max_chars` (the full JSON, not only the text),
+returns the error `ANSWER_INCOMPLETE` instead of a cut or partial answer. Pass your own input
+limit as `max_chars`: ODD cannot know it otherwise.
 
 The rules, the phrase list and the matching rule are sealed in odd-tracker
 `seals/pbi40/PREREG_40.md`. The code is in `src/odd/answer.py`.

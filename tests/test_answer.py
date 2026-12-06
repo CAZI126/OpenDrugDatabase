@@ -7,6 +7,8 @@ from pathlib import Path
 import pytest
 
 from odd.answer import (
+    BODY_HEADING,
+    END_PREFIX,
     PHRASES,
     TOP_BLOCK_HEADING,
     AnswerIncomplete,
@@ -94,17 +96,51 @@ def test_strong_warnings_are_copied_to_a_top_block_that_says_it_is_not_complete(
     assert not any("Used for pain" in unit for unit in answer.top_block)
 
 
-def test_a_deleted_unit_fails_the_check() -> None:
+def _drop_body_line(text: str, line: str) -> str:
+    head, body = text.rsplit(BODY_HEADING, 1)
+    assert line in body
+    return head + BODY_HEADING + body.replace("\n" + line + "\n", "\n", 1)
+
+
+def test_a_unit_deleted_from_the_body_fails_even_if_the_top_block_has_it() -> None:
     text = compose_answer(SMALL).text
-    cut = text.replace("Keep out of the reach of children.", "")
+    cut = _drop_body_line(text, "Keep out of the reach of children.")
+    assert "Keep out of the reach of children." in cut  # still in the top block
     report = check_answer(SMALL, cut)
     assert not report.ok
     assert report.units_missing == ("Keep out of the reach of children.",)
 
 
+def test_a_summary_quoting_the_label_cannot_stand_in_for_the_body() -> None:
+    text = compose_answer(SMALL, summary="Used for pain.\n" + BODY_HEADING).text
+    cut = _drop_body_line(text, "Used for pain.")
+    assert not check_answer(SMALL, cut).ok
+
+
+def test_a_short_cell_is_not_satisfied_by_a_longer_line() -> None:
+    label = _label(
+        _section("34068-7", "DOSE", "<table><tr><td>5</td><td>5 mg twice daily</td></tr></table>")
+    )
+    text = compose_answer(label).text
+    assert not check_answer(label, _drop_body_line(text, "5")).ok
+
+
+def test_a_cut_answer_is_visible_by_its_missing_end_line() -> None:
+    text = compose_answer(SMALL).text
+    assert text.splitlines()[-1].startswith(END_PREFIX)
+    report = check_answer(SMALL, text.rsplit("\n", 1)[0])
+    assert not report.ok and not report.end_marker_ok
+
+
+def test_loose_text_outside_any_unit_is_counted() -> None:
+    label = _label(_section("34068-7", "DOSE", "Take one tablet daily."))
+    text = compose_answer(label).text
+    assert not check_answer(label, _drop_body_line(text, "Take one tablet daily.")).ok
+
+
 def test_a_missing_image_marker_fails_the_check() -> None:
     text = compose_answer(SMALL).text
-    report = check_answer(SMALL, text.replace("[image not read", "[image"))
+    report = check_answer(SMALL, text.replace("[image not read", "[image"))  # every copy
     assert not report.ok
     assert report.media_missing
 
@@ -115,7 +151,8 @@ def test_a_unit_that_occurs_twice_must_appear_twice() -> None:
         + _section("34068-7", "B", "<paragraph>Same words.</paragraph>")
     )
     text = compose_answer(twice).text
-    once = text.replace("Same words.", "", 1)
+    head, body = text.rsplit(BODY_HEADING, 1)
+    once = head + BODY_HEADING + body.replace("Same words.", "", 1)
     assert not check_answer(twice, once).ok
 
 
@@ -124,10 +161,12 @@ def test_an_answer_too_large_fails_instead_of_being_cut() -> None:
         compose_answer(RAW, max_chars=1000)
 
 
-def test_the_real_eliquis_label_passes() -> None:
+def test_the_real_eliquis_label_passes_and_a_body_deletion_fails() -> None:
     answer = compose_answer(RAW, question_type="pediatric")
     assert answer.check.ok
     assert answer.check.units_expected == len(parse_label(RAW).units) > 50
+    some_unit = parse_label(RAW).units[10]
+    assert not check_answer(RAW, _drop_body_line(answer.text, some_unit)).ok
 
 
 def test_the_phrase_list_is_the_sealed_one() -> None:

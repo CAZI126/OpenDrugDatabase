@@ -100,6 +100,7 @@ class LabelParts:
 
     units: tuple[str, ...]  # normalized unit texts, document order, empties dropped
     media: tuple[str, ...]  # image markers, document order
+    loose: tuple[str, ...]  # normalized text outside any unit (written straight into a section)
     sections: tuple[ElementTree.Element, ...]  # top-level sections of structuredBody
 
 
@@ -163,14 +164,15 @@ def parse_label(raw_xml: bytes) -> LabelParts:
     )
     units: list[str] = []
     media: list[str] = []
+    loose: list[str] = []
     for kind, value in _units_and_media(body):
         if kind == "media":
             media.append(value)
-        elif kind == "unit":
-            text = normalize(value)
-            if text:
-                units.append(text)
-    return LabelParts(units=tuple(units), media=tuple(media), sections=sections)
+            continue
+        text = normalize(value)
+        if text:
+            (units if kind == "unit" else loose).append(text)
+    return LabelParts(units=tuple(units), media=tuple(media), loose=tuple(loose), sections=sections)
 
 
 def _section_code(section: ElementTree.Element) -> str:
@@ -205,12 +207,18 @@ def _render_section(section: ElementTree.Element) -> list[str]:
     return lines
 
 
+BODY_HEADING = "## Original label text, inserted by ODD (every section; only the order changes)"
+END_PREFIX = "## END OF LABEL"
+
+
 @dataclass(frozen=True, slots=True)
 class CheckReport:
     ok: bool
     units_expected: int
     units_missing: tuple[str, ...]
     media_missing: tuple[str, ...]
+    loose_missing: tuple[str, ...]
+    end_marker_ok: bool
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -218,26 +226,65 @@ class CheckReport:
             "units_expected": self.units_expected,
             "units_missing": list(self.units_missing),
             "media_missing": list(self.media_missing),
+            "loose_missing": list(self.loose_missing),
+            "end_marker_ok": self.end_marker_ok,
         }
 
 
+def end_marker(raw_xml: bytes) -> str:
+    parts = parse_label(raw_xml)
+    return (
+        f"{END_PREFIX} | raw SHA-256 {hashlib.sha256(raw_xml).hexdigest()} | "
+        f"{len(parts.units)} units, {len(parts.media)} images | "
+        "if this line is missing, the answer was cut"
+    )
+
+
+def _body_lines(answer_text: str) -> list[str] | None:
+    lines = answer_text.split("\n")
+    # The last heading: a summary that repeats the heading cannot move the body's start.
+    starts = [i for i, line in enumerate(lines) if line == BODY_HEADING]
+    if not starts:
+        return None
+    start = starts[-1]
+    body = lines[start + 1 :]
+    return [normalize(line) for line in body if normalize(line)]
+
+
 def check_answer(raw_xml: bytes, answer_text: str) -> CheckReport:
-    """Rule A on the final answer: every unit (as often as it occurs) and every image marker."""
+    """Rule A, checked more strictly than sealed, on the body alone.
+
+    Every unit, every piece of loose text and every image marker of the raw label must be
+    a whole line of the body, as many times as it occurs. The summary and the top block do
+    not count, and a unit is never satisfied by being part of a longer line. When this
+    passes, sealed rule A (each unit a substring of the answer, as often as it occurs) holds.
+    The body must also end with the END OF LABEL line, so a cut answer is visible.
+    """
 
     parts = parse_label(raw_xml)
-    answer = normalize(answer_text)
-    missing: list[str] = []
-    for text, count in Counter(parts.units).items():
-        if answer.count(text) < count:
-            missing.append(text)
-    media_missing = [
-        marker for marker, count in Counter(parts.media).items() if answer.count(marker) < count
-    ]
+    body = _body_lines(answer_text)
+    have = Counter(body or [])
+
+    def short(expected: tuple[str, ...]) -> tuple[str, ...]:
+        return tuple(t for t, n in Counter(expected).items() if have[t] < n)
+
+    units_missing, media_missing, loose_missing = (
+        short(parts.units),
+        short(parts.media),
+        short(parts.loose),
+    )
+    end_ok = body is not None and bool(body) and body[-1] == normalize(end_marker(raw_xml))
     return CheckReport(
-        ok=not missing and not media_missing,
+        ok=body is not None
+        and not units_missing
+        and not media_missing
+        and not loose_missing
+        and end_ok,
         units_expected=len(parts.units),
-        units_missing=tuple(missing),
-        media_missing=tuple(media_missing),
+        units_missing=units_missing,
+        media_missing=media_missing,
+        loose_missing=loose_missing,
+        end_marker_ok=end_ok,
     )
 
 
@@ -285,11 +332,12 @@ def compose_answer(
         f"## {TOP_BLOCK_HEADING}",
         *top,
         "",
-        "## Original label text, inserted by ODD (every section; only the order changes)",
+        BODY_HEADING,
     ]
     for section in order_sections(parts.sections, question_type):
         lines += _render_section(section)
         lines.append("")
+    lines.append(end_marker(raw_xml))
     text = "\n".join(lines)
     if max_chars is not None and len(text) > max_chars:
         raise AnswerIncomplete(
