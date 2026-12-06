@@ -184,3 +184,11 @@ def test_mcp_compose_answer(tmp_path: Path) -> None:
     with pytest.raises(ToolError) as error:
         tools.compose_answer(ELIQUIS_SET_ID, max_chars=10)
     assert error.value.as_dict()["error"]["code"] == "ANSWER_INCOMPLETE"
+
+
+def test_one_body_line_cannot_stand_for_a_unit_and_loose_text_at_once() -> None:
+    label = _label(
+        _section("34068-7", "DOSE", "Budesonide<paragraph>Budesonide</paragraph>Budesonide")
+    )
+    text = compose_answer(label).text
+    assert not check_answer(label, _drop_body_line(text, "Budesonide")).ok

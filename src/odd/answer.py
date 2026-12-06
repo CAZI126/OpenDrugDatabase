@@ -265,14 +265,12 @@ def check_answer(raw_xml: bytes, answer_text: str) -> CheckReport:
     body = _body_lines(answer_text)
     have = Counter(body or [])
 
-    def short(expected: tuple[str, ...]) -> tuple[str, ...]:
-        return tuple(t for t, n in Counter(expected).items() if have[t] < n)
-
-    units_missing, media_missing, loose_missing = (
-        short(parts.units),
-        short(parts.media),
-        short(parts.loose),
-    )
+    # One combined count: a body line can stand for only one thing the label needs.
+    need = Counter(parts.units) + Counter(parts.loose) + Counter(parts.media)
+    short = {t for t, n in need.items() if have[t] < n}
+    units_missing = tuple(t for t in dict.fromkeys(parts.units) if t in short)
+    loose_missing = tuple(t for t in dict.fromkeys(parts.loose) if t in short)
+    media_missing = tuple(t for t in dict.fromkeys(parts.media) if t in short)
     end_ok = body is not None and bool(body) and body[-1] == normalize(end_marker(raw_xml))
     return CheckReport(
         ok=body is not None

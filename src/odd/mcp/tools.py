@@ -595,7 +595,8 @@ class OddTools:
             "source_version": raw.identity.source_version,
             **answer.as_dict(),
         }
-        size = len(json.dumps(payload, ensure_ascii=False))
+        # Measured the way the server sends it (server.py: indent=1, sort_keys=True).
+        size = len(json.dumps(payload, ensure_ascii=False, indent=1, sort_keys=True))
         if max_chars is not None and size > max_chars:
             # The limit applies to everything sent back, not only the answer text.
             raise ToolError(
