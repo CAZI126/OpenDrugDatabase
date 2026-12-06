@@ -118,14 +118,35 @@ def _media_marker(media: ElementTree.Element) -> str:
         if _local(child.tag) == "reference":
             name = child.attrib.get("value", "")
             break
-    description = "".join(
-        piece for child in media if _local(child.tag) == "text" for piece in child.itertext()
-    )
+    description = " ".join(_unit_text(child) for child in media if _local(child.tag) == "text")
     label = name or media.attrib.get("ID", "unnamed")
     if normalize(description):
         # The label's own words describing the image are text: they are kept, not dropped.
         return normalize(f"[image not read: {label} | image description: {description}]")
     return normalize(f"[image not read: {label}]")
+
+
+_BREAK_TAGS = UNIT_TAGS | {
+    "br", "list", "table", "thead", "tbody", "tfoot", "tr", "footnote", "footnoteRef"
+}
+
+
+def _unit_text(element: ElementTree.Element) -> str:
+    """The element's words, with a space at every line break, block and footnote (#45).
+
+    Joining the pieces with nothing between them turned "1<br/>5" into "15" and
+    "1.73 m2" + "61 to 90 mL/min" into "...m261 to 90" (224 of 3,872 local labels).
+    Line breaks and paragraph boundaries are separated as the evidence slice
+    (core/markup.py plain_text) separates them. Footnotes and footnote references are
+    not handled the same way there; that difference is #46.
+    """
+
+    parts = [element.text or ""]
+    for child in element:
+        inner = _unit_text(child)
+        parts.append(f" {inner} " if _local(child.tag) in _BREAK_TAGS else inner)
+        parts.append(child.tail or "")
+    return "".join(parts)
 
 
 def _units_and_media(
@@ -140,7 +161,7 @@ def _units_and_media(
 
     name = _local(element.tag)
     if name in UNIT_TAGS:
-        yield "unit", "".join(element.itertext())
+        yield "unit", _unit_text(element)
         return
     if name == MEDIA_TAG:
         yield "media", _media_marker(element)
@@ -251,46 +272,13 @@ def _row_groups(table: ElementTree.Element) -> list[list[ElementTree.Element]]:
     return groups
 
 
-_BLOCKS = ("paragraph", "item")
-
-
-def _flat(element: ElementTree.Element, gap: str) -> str:
-    """The element's words, with ``gap`` at each line break and around each paragraph or
-    item; a footnote or a reference to one counts as a space, as it is shown."""
-
-    parts = [element.text or ""]
-    for child in element:
-        name = _local(child.tag)
-        if name == "br":
-            parts.append(gap)
-        elif name in _BLOCKS:
-            parts += [gap, _flat(child, gap), gap]
-        elif name in ("footnote", "footnoteRef"):
-            parts.append(" ")  # shown as " [ ... ] ": it always separates (D3-03)
-        else:
-            parts.append(_flat(child, gap))
-        parts.append(child.tail or "")
-    return "".join(parts)
-
-
-def _one_block(element: ElementTree.Element, what: str) -> None:
-    """Skip when words meet across a line break or a paragraph with no space (D2-01).
-
-    The cell lines above join such words today ("1<br/>5" becomes "15", #45); the
-    rebuilt view must not show that joined text as a clean row. Blocks that already
-    have space between them (most labels) read the same either way and are kept.
-    """
-
-    if normalize(_flat(element, "")) != normalize(_flat(element, " ")):
-        raise _Skip(f"words meet across a line break or paragraph inside a {what}")
-
-
 def _cell_text(cell: ElementTree.Element, notes: dict[str, str]) -> str:
-    """A cell's words with each footnote kept in [ ] where it sits (#44, Codex D-04).
+    """A cell's words for the rebuilt row, broken exactly as its cell line is (#45 E-01).
 
-    Taking a footnote out could join the words around it into a new number, so it
-    stays, marked. A reference to a footnote of the same table is written out the same
-    way (its own words, in [ ]); a reference to anything else cannot be shown: skip.
+    Spaces go where _unit_text puts them, so the row can never join "1" and "5" into
+    "15" while the cell line above says "1 5". A footnote stays in [ ] where it sits,
+    and a reference to a footnote of the same table is written out the same way
+    (#44 D-04); a reference to anything else cannot be shown: skip.
     """
 
     def walk(element: ElementTree.Element) -> str:
@@ -298,18 +286,19 @@ def _cell_text(cell: ElementTree.Element, notes: dict[str, str]) -> str:
         for child in element:
             name = _local(child.tag)
             if name == "footnote":
-                parts.append(f" [{normalize(''.join(child.itertext()))}] ")
+                parts.append(f" [{normalize(_unit_text(child))}] ")
             elif name == "footnoteRef":
                 target = notes.get(child.attrib.get("IDREF", ""))
                 if target is None:
                     raise _Skip("a cell points to a footnote outside the table")
                 parts.append(f" [{target}] ")
+            elif name in _BREAK_TAGS:
+                parts.append(f" {walk(child)} ")
             else:
                 parts.append(walk(child))
             parts.append(child.tail or "")
         return "".join(parts)
 
-    _one_block(cell, "cell")
     text = normalize(walk(cell))
     if "|" in text:
         raise _Skip("a cell contains the | separator")
@@ -323,13 +312,12 @@ def _grid(table: ElementTree.Element) -> list[list[str]]:
     for note in (e for e in table.iter() if _local(e.tag) == "footnote"):
         if any(_local(e.tag) in ("footnote", "footnoteRef") for e in note.iter() if e is not note):
             raise _Skip("a footnote holds another footnote or a reference")  # D2-02
-        _one_block(note, "footnote")
         key = note.attrib.get("ID")
         if key is None:
             continue
         if key in notes:
             raise _Skip("two footnotes share one ID")  # D2-02
-        notes[key] = normalize("".join(note.itertext()))
+        notes[key] = normalize(_unit_text(note))
     lines: list[list[str]] = []
     for group in _row_groups(table):
         taken: dict[tuple[int, int], str] = {}
@@ -402,7 +390,7 @@ def _render_lines(
         return
     name = _local(element.tag)
     if name in UNIT_TAGS:
-        text = normalize("".join(element.itertext()))
+        text = normalize(_unit_text(element))
         if text:
             yield text
         return
@@ -436,7 +424,7 @@ _SENTENCE_END = ".!?"
 def _section_title(section: ElementTree.Element) -> str:
     for child in section:
         if _local(child.tag) == "title":
-            return normalize("".join(child.itertext()))
+            return normalize(_unit_text(child))
     return ""
 
 
@@ -453,7 +441,7 @@ def _units_with_titles(
             continue
         name = _local(child.tag)
         if name in UNIT_TAGS:
-            text = normalize("".join(child.itertext()))
+            text = normalize(_unit_text(child))
             if text:
                 yield title, text
         elif name != MEDIA_TAG:

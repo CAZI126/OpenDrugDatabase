@@ -454,13 +454,47 @@ def test_without_the_rebuilt_blocks_the_answer_is_the_same_as_before(
     assert rows_off == before
 
 
-def test_a_line_break_or_two_paragraphs_in_a_cell_stops_the_rebuild() -> None:
-    # D2-01: 1 and 5 must never become 15 in the rebuilt view
+def test_a_line_break_or_two_paragraphs_in_a_cell_never_join_in_the_row() -> None:
+    # D2-01, now by #45 E-01: the row breaks a cell exactly as its cell line does
     for cell in ("1<br/>5", "<paragraph>1</paragraph><paragraph>5</paragraph>"):
-        rows = _rows(f"<table><tr><td>{cell}</td><td>X</td></tr></table>")
-        assert rows[0].startswith("[table rows not rebuilt by ODD:"), cell
+        assert _rows(f"<table><tr><td>{cell}</td><td>X</td></tr></table>") == ["1 5 | X"]
     note = '<table><tr><td>A<footnote ID="F">1<br/>5</footnote></td><td>X</td></tr></table>'
-    assert _rows(note)[0].startswith("[table rows not rebuilt by ODD:")
+    assert _rows(note) == ["A [1 5] | X"]
+
+
+def test_the_cell_line_and_the_rebuilt_row_read_the_same_numbers() -> None:
+    # #45 E-01: cell line "1 5 mg" with a rebuilt row "15 mg | X" passed check_answer
+    table = (
+        "<table><tr><td><list><item><caption>1</caption>5 mg</item></list></td>"
+        "<td>X</td></tr></table>"
+    )
+    answer = compose_answer(_label(_section("34068-7", "DOSAGE", table)))
+    assert answer.check.ok
+    lines = answer.text.splitlines()
+    assert "1 5 mg" in lines
+    assert "1 5 mg | X" in lines
+    assert not any("15 mg" in line for line in lines)
+
+
+def test_a_footnote_reference_and_an_image_description_never_join_numbers() -> None:
+    # #45 E-02 and E-03
+    ref = _label(
+        _section(
+            "34068-7",
+            "DOSAGE",
+            '<table><tr><td>H<footnote ID="F">note</footnote></td><td>Y</td></tr>'
+            '<tr><td>1<footnoteRef IDREF="F"/>5</td><td>X</td></tr></table>',
+        )
+    )
+    assert "1 5" in parse_label(ref).units
+    assert "1 [note] 5 | X" in compose_answer(ref).text.splitlines()
+    image = _label(
+        _section("34068-7", "DOSAGE", '<renderMultiMedia referencedObject="M"/>')
+        + '<component><section><component><observationMedia ID="M"><text>1<br/>5 mg</text>'
+        '<value><reference value="x.jpg"/></value></observationMedia></component>'
+        "</section></component>"
+    )
+    assert parse_label(image).media == ("[image not read: x.jpg | image description: 1 5 mg]",)
 
 
 def test_a_footnote_with_a_reference_inside_or_a_shared_id_stops_the_rebuild() -> None:
@@ -545,3 +579,25 @@ def test_the_rebuilt_block_sits_right_after_its_table_in_order() -> None:
     # block at the first line without " | " would wrongly take it as a row. (A paragraph
     # equal to a rebuilt row stops the rebuild instead: D2-03.)
     assert body[start + 10] == "C | E"
+
+
+# --- #45: a unit never joins words across a line break, a block or a footnote ------
+@pytest.mark.parametrize(
+    ("inner", "unit"),
+    [
+        ("<paragraph>Take 1<br/>5 mg</paragraph>", "Take 1 5 mg"),
+        (
+            "<table><tr><td><paragraph>1.73 m<sup>2</sup></paragraph>"
+            "<paragraph>61 to 90 mL/min</paragraph></td></tr></table>",
+            "1.73 m2 61 to 90 mL/min",
+        ),
+        ("<table><tr><td>15<footnote>For x</footnote></td></tr></table>", "15 For x"),
+        ("<list><item>6-7<br/>3 to 4 days</item></list>", "6-7 3 to 4 days"),
+    ],
+)
+def test_a_unit_keeps_a_space_at_every_break(inner: str, unit: str) -> None:
+    label = _label(_section("34068-7", "DOSAGE", inner))
+    assert unit in parse_label(label).units
+    answer = compose_answer(label)
+    assert answer.check.ok
+    assert unit in answer.text.splitlines()
