@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -566,7 +566,7 @@ class OddTools:
         set_id: str,
         source_version: str | None = None,
         question_type: str | None = None,
-        summary: str = "",
+        quotes: Sequence[str] = (),
         max_chars: int | None = None,
     ) -> dict[str, Any]:
         """#40: the whole preserved label, assembled and checked by ODD."""
@@ -583,7 +583,7 @@ class OddTools:
             answer = compose_answer(
                 raw.label_path.read_bytes(),
                 question_type=question_type or None,
-                summary=summary,
+                quotes=list(quotes),
                 header=header,
                 max_chars=max_chars,
             )

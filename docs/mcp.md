@@ -207,13 +207,14 @@ verify is an error.
 | `set_id` | string | yes |
 | `source_version` | string | only when several versions are preserved |
 | `question_type` | string | no |
-| `summary` | string | no |
+| `quotes` | array of strings (at most 12) | no |
 | `max_chars` | integer | no |
 
 Returns the whole preserved label as an answer body that ODD assembles itself (odd-tracker #40):
 
 - a header with source, set_id, version, raw SHA-256 and retrieval time;
-- the caller's summary, if given;
+- the caller's quotes, if given: whole sentences copied from the label, listed in the caller's order,
+  each followed by the section name that ODD looks up (the caller writes no words of their own);
 - a top block of strongly worded warnings found by a fixed phrase list, headed "not complete";
 - every section's original text, the Highlights included.
 
@@ -225,11 +226,17 @@ only moves the matching chapters to the top. Nothing is ever left out.
 Before returning, ODD checks the body of the answer against the raw label:
 - every text unit (paragraph, list item, table cell, title, caption), every piece of text written
   outside a unit, and every image marker must be a whole line of the body, as often as it occurs;
-- the summary and the top block do not count;
+- the quotes and the top block do not count;
 - the body must end with an `## END OF LABEL` line carrying the raw SHA-256 and the unit count, so
   a reader can see when an answer was cut on the way.
 
 This is stricter than the sealed rule A, which only needs each unit somewhere in the answer.
+
+Each quote must be one or more whole sentences inside one unit of the label (it may not start or
+end in the middle of a sentence, so a condition in the same sentence cannot be dropped), with at
+most 12 quotes and 3,000 characters in all. A quote that breaks this rule fails the whole call
+with `ANSWER_INCOMPLETE` and names the bad quote (odd-tracker #40, PREREG_40B: the free-text
+summary of the first design failed the Dev2 run, see seals/pbi40/run/result/RESULT_40.md).
 
 A missing unit, or a whole tool result larger than `max_chars` (the full JSON, not only the text),
 returns the error `ANSWER_INCOMPLETE` instead of a cut or partial answer. Pass your own input
