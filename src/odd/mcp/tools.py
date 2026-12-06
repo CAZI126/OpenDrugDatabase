@@ -22,12 +22,14 @@ No tool contains a branch for a particular drug, application, or manufacturer.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from odd.answer import AnswerIncomplete, compose_answer
 from odd.catalog import (
     CATALOG_CANDIDATE_FIELDS,
     CATALOG_FRESHNESS_NOT_CHECKED,
@@ -558,6 +560,52 @@ class OddTools:
             else FAILED
         )
         return block
+
+    def compose_answer(
+        self,
+        set_id: str,
+        source_version: str | None = None,
+        question_type: str | None = None,
+        summary: str = "",
+        max_chars: int | None = None,
+    ) -> dict[str, Any]:
+        """#40: the whole preserved label, assembled and checked by ODD."""
+
+        stored = self._resolve(set_id, source_version)
+        raw = stored.raw
+        header = (
+            f"Source: DailyMed (US FDA) | set_id {raw.identity.source_document_id} | "
+            f"version {raw.identity.source_version} | "
+            f"raw SHA-256 {sha256_file(raw.label_path)} | "
+            f"retrieved {raw.identity.retrieved_at.isoformat()}"
+        )
+        try:
+            answer = compose_answer(
+                raw.label_path.read_bytes(),
+                question_type=question_type or None,
+                summary=summary,
+                header=header,
+                max_chars=max_chars,
+            )
+        except AnswerIncomplete as error:
+            raise ToolError("ANSWER_INCOMPLETE", error.message, **error.details) from error
+        payload = {
+            "status": "ok",
+            "set_id": raw.identity.source_document_id,
+            "source_version": raw.identity.source_version,
+            **answer.as_dict(),
+        }
+        # Measured the way the server sends it (server.py: indent=1, sort_keys=True).
+        size = len(json.dumps(payload, ensure_ascii=False, indent=1, sort_keys=True))
+        if max_chars is not None and size > max_chars:
+            # The limit applies to everything sent back, not only the answer text.
+            raise ToolError(
+                "ANSWER_INCOMPLETE",
+                "the whole label does not fit; the answer is not cut, it fails",
+                characters=size,
+                max_chars=max_chars,
+            )
+        return payload
 
     def _archive_digest(self, raw_path: Any) -> str:
         """Re-hash the preserved archive the bundle names, without retrieving it."""

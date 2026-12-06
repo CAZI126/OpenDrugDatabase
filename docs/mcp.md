@@ -200,6 +200,44 @@ Bytes that no longer agree with their own immutable manifest are reported as
 `FAILED` — that is the answer this tool exists to give. Only having nothing to
 verify is an error.
 
+### `odd_compose_answer`
+
+| input | type | required |
+|---|---|---|
+| `set_id` | string | yes |
+| `source_version` | string | only when several versions are preserved |
+| `question_type` | string | no |
+| `summary` | string | no |
+| `max_chars` | integer | no |
+
+Returns the whole preserved label as an answer body that ODD assembles itself (odd-tracker #40):
+
+- a header with source, set_id, version, raw SHA-256 and retrieval time;
+- the caller's summary, if given;
+- a top block of strongly worded warnings found by a fixed phrase list, headed "not complete";
+- every section's original text, the Highlights included.
+
+Every image is shown as a named marker that carries the label's own image description.
+
+`question_type` (pediatric, geriatric, interactions, preg_lact, hepatic, renal, abuse, contra, boxed)
+only moves the matching chapters to the top. Nothing is ever left out.
+
+Before returning, ODD checks the body of the answer against the raw label:
+- every text unit (paragraph, list item, table cell, title, caption), every piece of text written
+  outside a unit, and every image marker must be a whole line of the body, as often as it occurs;
+- the summary and the top block do not count;
+- the body must end with an `## END OF LABEL` line carrying the raw SHA-256 and the unit count, so
+  a reader can see when an answer was cut on the way.
+
+This is stricter than the sealed rule A, which only needs each unit somewhere in the answer.
+
+A missing unit, or a whole tool result larger than `max_chars` (the full JSON, not only the text),
+returns the error `ANSWER_INCOMPLETE` instead of a cut or partial answer. Pass your own input
+limit as `max_chars`: ODD cannot know it otherwise.
+
+The rules, the phrase list and the matching rule are sealed in odd-tracker
+`seals/pbi40/PREREG_40.md`. The code is in `src/odd/answer.py`.
+
 ## Worked example: Eliquis
 
 Preserve the document once with the CLI, then drive the four tools in order.

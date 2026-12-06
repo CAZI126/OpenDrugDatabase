@@ -26,7 +26,8 @@ SERVER_INSTRUCTIONS = (
     "evidence locators. Work in this order: odd_find_documents to see which "
     "preserved documents a name matches, odd_get_section_index to see what a "
     "document contains without reading it, odd_get_evidence_slice to read only "
-    "the sections you name, and odd_verify_document to re-check any of it "
+    "the sections you name, odd_compose_answer to get the whole label as an answer "
+    "body that ODD assembles and checks, and odd_verify_document to re-check any of it "
     "against the preserved bytes. Every tool reads what is already preserved "
     "under the data root and retrieves nothing, so an FDA archive that was "
     "never preserved reads as NOT_PRESERVED rather than being fetched. ODD "
@@ -186,6 +187,48 @@ TOOL_DEFINITIONS: list[types.Tool] = [
         },
         annotations=_READ_ONLY,
     ),
+    types.Tool(
+        name="odd_compose_answer",
+        description=(
+            "Return the whole preserved label as an answer body that ODD itself "
+            "assembles: every section's original text, the Highlights, and a named "
+            "marker for every image (with the label's own image description). Nothing "
+            "is left out; question_type only moves the matching chapters to the top. "
+            "Units with strongly worded warnings (death, overdose, reach of children, "
+            "contraindicated, ...) are copied into a top block that says it is not "
+            "complete. Pass your own summary to have it placed on top; every claim in "
+            "it must be backed by the original text that follows. ODD checks that the "
+            "answer holds every unit of the raw label before returning it, and fails "
+            "instead of returning a cut or partial answer. Quote from this answer, do "
+            "not retype the label."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "set_id": _SET_ID,
+                "source_version": _SOURCE_VERSION,
+                "question_type": {
+                    "type": "string",
+                    "description": (
+                        "Optional. One of pediatric, geriatric, interactions, preg_lact, "
+                        "hepatic, renal, abuse, contra, boxed. Only changes the order."
+                    ),
+                },
+                "summary": {
+                    "type": "string",
+                    "description": "Optional summary to put on top, backed by quotes.",
+                },
+                "max_chars": {
+                    "type": "integer",
+                    "description": (
+                        "Optional limit. An answer larger than this fails; it is never cut."
+                    ),
+                },
+            },
+            "required": ["set_id"],
+        },
+        annotations=_READ_ONLY,
+    ),
 ]
 
 
@@ -230,6 +273,15 @@ def dispatch(tools: OddTools, name: str, arguments: dict[str, Any]) -> dict[str,
                 arguments.get("application_number"),
                 arguments.get("source_version"),
                 arguments.get("unii"),
+            )
+        if name == "odd_compose_answer":
+            max_chars = arguments.get("max_chars")
+            return tools.compose_answer(
+                str(arguments.get("set_id", "")),
+                arguments.get("source_version"),
+                arguments.get("question_type"),
+                str(arguments.get("summary") or ""),
+                int(max_chars) if max_chars is not None else None,
             )
     except ToolError as error:
         return error.as_dict()

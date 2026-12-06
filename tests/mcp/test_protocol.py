@@ -31,6 +31,7 @@ EXPECTED_TOOLS = [
     "odd_find_in_document",
     "odd_get_evidence_slice",
     "odd_verify_document",
+    "odd_compose_answer",
 ]
 
 
