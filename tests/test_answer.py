@@ -513,3 +513,35 @@ def test_a_footnote_between_a_line_break_does_not_stop_the_rebuild() -> None:
     # D3-03: shown as "1 [note] 5", the numbers never join
     rows = _rows("<table><tr><td>1<footnote>note</footnote><br/>5</td><td>X</td></tr></table>")
     assert rows == ["1 [note] 5 | X"]
+
+
+def test_the_rebuilt_block_sits_right_after_its_table_in_order() -> None:
+    # D4-01: the whole run "cells -> heading -> every row in order -> next paragraph"
+    label = _label(
+        _section(
+            "34068-7",
+            "DOSAGE",
+            "<table><tr><td>H1</td><td>H2</td></tr><tr><td>A</td><td>B</td></tr>"
+            "<tr><td>C</td><td>D</td></tr></table><paragraph>C | E</paragraph>",
+        )
+    )
+    answer = compose_answer(label)
+    assert answer.check.ok
+    body = answer.text.split(BODY_HEADING, 1)[1].splitlines()
+    start = body.index("H1")
+    assert body[start : start + 10] == [
+        "H1",
+        "H2",
+        "A",
+        "B",
+        "C",
+        "D",
+        TABLE_ROWS_HEADING,
+        "H1 | H2",
+        "A | B",
+        "C | D",
+    ]
+    # The label's own paragraph comes next. It holds " | " too, so a reader that ends the
+    # block at the first line without " | " would wrongly take it as a row. (A paragraph
+    # equal to a rebuilt row stops the rebuild instead: D2-03.)
+    assert body[start + 10] == "C | E"
