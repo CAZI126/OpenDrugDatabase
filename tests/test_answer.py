@@ -300,3 +300,36 @@ def test_mcp_quotes_must_be_a_list_of_text_and_summary_is_refused() -> None:
                 {"set_id": "x", "summary": "S."}, {"set_id": "x", "quotes": ""}):
         result = dispatch(OddTools(data_root=Path("/nonexistent")), "odd_compose_answer", bad)
         assert result["error"]["code"] == "BAD_QUOTES"
+
+
+# --- #44: a table loses its rows in the composed answer (pinned defect) ----------
+RENAL = _label(
+    _section(
+        "34068-7",
+        "DOSAGE AND ADMINISTRATION",
+        "<table>"
+        "<tr><th>CrCl (mL/min)</th><th>Dose A</th><th>Dose B</th></tr>"
+        "<tr><td>&gt;30 to 59</td><td>200 BID</td><td>300 BID</td></tr>"
+        "<tr><td>15</td><td>100 QD</td><td>125 QD</td></tr>"
+        "<tr><td>Hemodialysis</td><td>125</td><td>150</td></tr>"
+        "</table>",
+    )
+)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "#44: _render_section puts every td/th on its own line, so the answer no longer "
+        "says which dose belongs to which row or column. Found in #42 (Q2-h misread a "
+        "column even with the raw label). Kept failing on purpose until #44 is fixed."
+    ),
+)
+def test_a_table_row_keeps_its_cells_together() -> None:
+    answer = compose_answer(RENAL)
+    assert answer.check.ok
+    body = answer.text.split(BODY_HEADING, 1)[1].splitlines()
+    # The reader must be able to see that 125 belongs to the 15 row, column "Dose B",
+    # and that the hemodialysis 150 sits in the same column.
+    assert any("15" in line and "125 QD" in line for line in body)
+    assert any("Hemodialysis" in line and "150" in line for line in body)
