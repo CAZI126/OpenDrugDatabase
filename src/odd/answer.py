@@ -1,8 +1,9 @@
 """Answer shape for PBI #40: the whole label, inserted by ODD, never cut by the AI.
 
-The rules are sealed in odd-tracker seals/pbi40/PREREG_40.md:
+The rules are sealed in odd-tracker seals/pbi40/PREREG_40.md and PREREG_40B.md:
 
-- ODD inserts every text unit of the label itself (rule A); the AI only adds a summary.
+- ODD inserts every text unit of the label itself (rule A). The AI may only choose
+  whole sentences of the label to list on top (40-B); it writes no words of its own.
 - The question type only reorders chapters; nothing is left out because of it.
 - Units that match the phrase list (rule B) are copied into a top block, headed
   "not complete".
@@ -17,13 +18,13 @@ import hashlib
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from xml.etree import ElementTree
 
 from odd.errors import ErrorCategory, ODDError
 
-ANSWER_SCHEMA_VERSION = "odd-answer/1.0.0"
+ANSWER_SCHEMA_VERSION = "odd-answer/2.0.0"
 _HL7 = "{urn:hl7-org:v3}"
 UNIT_TAGS = frozenset({"paragraph", "item", "td", "th", "title", "caption"})
 MEDIA_TAG = "observationMedia"
@@ -207,6 +208,128 @@ def _render_section(section: ElementTree.Element) -> list[str]:
     return lines
 
 
+# --- #40-B: quotes-only summary (PREREG_40B) ---------------------------------
+MAX_QUOTES = 12
+MAX_QUOTE_CHARS = 3000
+QUOTES_HEADING = (
+    "## Quotes chosen by the AI (whole sentences copied from the label; "
+    "the AI wrote no words of its own; section names are added by ODD)"
+)
+_SENTENCE_END = ".!?"
+
+
+def _section_title(section: ElementTree.Element) -> str:
+    for child in section:
+        if _local(child.tag) == "title":
+            return normalize("".join(child.itertext()))
+    return ""
+
+
+def _units_with_titles(
+    element: ElementTree.Element, title: str
+) -> Iterator[tuple[str, str]]:
+    """Yield (section title, normalized unit text) for every unit, nearest section title."""
+
+    for child in element:
+        if _local(child.tag) == "section":
+            code = _section_code(child)
+            inner = _section_title(child) or title or f"untitled section (code {code or 'none'})"
+            yield from _units_with_titles(child, inner)
+            continue
+        name = _local(child.tag)
+        if name in UNIT_TAGS:
+            text = normalize("".join(child.itertext()))
+            if text:
+                yield title, text
+        elif name != MEDIA_TAG:
+            yield from _units_with_titles(child, title)
+
+
+# Words that end with a period but do not end a sentence. A period after one of these, or
+# after a single letter (an initial, "U.S."), is never a sentence boundary. This list is
+# the recorded choice for PREREG_40B's "whole sentence" (review of PR #19, M1); it can only
+# make a quote fail, never pass.
+_ABBREVIATIONS = frozenset(
+    "e.g i.e etc vs approx pts pt dr no fig mg mcg kg ml dl hr hrs min max cf al inc "
+    "ca st mr mrs ms jr sr ref vol tab tabs cap caps sol susp inj oz lb".split()
+)
+_CLOSERS = "\"'\u201d\u2019"
+
+
+def _boundary(unit: str, space: int) -> bool:
+    """True if the space at ``unit[space]`` separates two sentences.
+
+    The text before it must end in . ! or ? (closing quote marks allowed, a closing
+    parenthesis is not), the word before the period must not be an abbreviation, and
+    the next sentence must start with a capital letter or an opening quote.
+    """
+
+    if not (0 < space < len(unit) - 1) or unit[space] != " ":
+        return False
+    left = unit[:space].rstrip(_CLOSERS)
+    if not left or left[-1] not in _SENTENCE_END:
+        return False
+    if left[-1] == ".":
+        word = left[:-1].rsplit(" ", 1)[-1].lstrip("(\"'\u201c\u2018").lower()
+        if word in _ABBREVIATIONS or (len(word) == 1 and word.isalpha()) or (
+            len(word) >= 3 and word[-2] == "." and word.replace(".", "").isalpha()
+        ):
+            return False
+    # Not a digit: "2 tsp. 4 times a day" would otherwise cut a dose in two (re-review M1').
+    nxt = unit[space + 1]
+    return nxt.isupper() or nxt in "\"'\u201c\u2018"
+
+
+def _whole_sentences_at(unit: str, start: int, quote: str) -> bool:
+    end = start + len(quote)
+    start_ok = start == 0 or _boundary(unit, start - 1)
+    end_ok = end == len(unit) or _boundary(unit, end)
+    return start_ok and end_ok
+
+
+def check_quotes(raw_xml: bytes, quotes: Sequence[str]) -> list[dict[str, object]]:
+    """Return one placed item per quote, or raise AnswerIncomplete naming every bad quote."""
+
+    if len(quotes) > MAX_QUOTES:
+        raise AnswerIncomplete(
+            "too many quotes", details={"quotes": len(quotes), "max_quotes": MAX_QUOTES}
+        )
+    normalized = [normalize(q) for q in quotes]
+    total = sum(len(q) for q in normalized)
+    if total > MAX_QUOTE_CHARS:
+        raise AnswerIncomplete(
+            "the quotes are too long", details={"characters": total, "max": MAX_QUOTE_CHARS}
+        )
+    body = _structured_body(ElementTree.fromstring(raw_xml))
+    placed_units = list(_units_with_titles(body, ""))
+    items: list[dict[str, object]] = []
+    bad: list[dict[str, object]] = []
+    for index, quote in enumerate(normalized):
+        # Every section where the quote stands as whole sentences is named, so a sentence
+        # that occurs in two chapters is never shown under only one of them (review S2).
+        titles: list[str] = []
+        if quote:
+            for title, unit in placed_units:
+                at = unit.find(quote)
+                while at != -1:
+                    if _whole_sentences_at(unit, at, quote):
+                        name = title or "untitled section"
+                        if name not in titles:
+                            titles.append(name)
+                        break
+                    at = unit.find(quote, at + 1)
+        if not titles:
+            bad.append({"index": index, "quote": quote[:200]})
+        else:
+            items.append({"quote": quote, "section": "; ".join(titles)})
+    if bad:
+        raise AnswerIncomplete(
+            "a quote is not one or more whole sentences inside one unit of the label",
+            details={"bad_quotes": bad},
+        )
+    return items
+
+
 BODY_HEADING = "## Original label text, inserted by ODD (every section; only the order changes)"
 END_PREFIX = "## END OF LABEL"
 
@@ -242,7 +365,7 @@ def end_marker(raw_xml: bytes) -> str:
 
 def _body_lines(answer_text: str) -> list[str] | None:
     lines = answer_text.split("\n")
-    # The last heading: a summary that repeats the heading cannot move the body's start.
+    # The last heading: a quote that repeats the heading cannot move the body's start.
     starts = [i for i, line in enumerate(lines) if line == BODY_HEADING]
     if not starts:
         return None
@@ -255,7 +378,7 @@ def check_answer(raw_xml: bytes, answer_text: str) -> CheckReport:
     """Rule A, checked more strictly than sealed, on the body alone.
 
     Every unit, every piece of loose text and every image marker of the raw label must be
-    a whole line of the body, as many times as it occurs. The summary and the top block do
+    a whole line of the body, as many times as it occurs. The quotes and the top block do
     not count, and a unit is never satisfied by being part of a longer line. When this
     passes, sealed rule A (each unit a substring of the answer, as often as it occurs) holds.
     The body must also end with the END OF LABEL line, so a cut answer is visible.
@@ -312,20 +435,21 @@ def compose_answer(
     raw_xml: bytes,
     *,
     question_type: str | None = None,
-    summary: str = "",
+    quotes: Sequence[str] = (),
     header: str = "",
     max_chars: int | None = None,
 ) -> Answer:
     """Build the answer. Raises AnswerIncomplete instead of ever returning a cut or partial one."""
 
     parts = parse_label(raw_xml)
+    items = check_quotes(raw_xml, quotes)
     top = tuple(dict.fromkeys(u for u in parts.units if _PHRASE_RE.search(u)))
     lines: list[str] = []
     if header:
         lines += [header, ""]
     lines += [
-        "## Summary (written by the AI; every claim must be backed by the original text below)",
-        summary.strip() or "(no summary)",
+        QUOTES_HEADING,
+        *([f'- "{i['quote']}" (section: {i['section']})' for i in items] or ["(no quotes chosen)"]),
         "",
         f"## {TOP_BLOCK_HEADING}",
         *top,
@@ -354,4 +478,5 @@ def compose_answer(
         check=report,
         raw_sha256=hashlib.sha256(raw_xml).hexdigest(),
         question_type=question_type,
+        meta={"quotes": len(items)},
     )

@@ -111,8 +111,8 @@ def test_a_unit_deleted_from_the_body_fails_even_if_the_top_block_has_it() -> No
     assert report.units_missing == ("Keep out of the reach of children.",)
 
 
-def test_a_summary_quoting_the_label_cannot_stand_in_for_the_body() -> None:
-    text = compose_answer(SMALL, summary="Used for pain.\n" + BODY_HEADING).text
+def test_a_quote_of_the_label_cannot_stand_in_for_the_body() -> None:
+    text = compose_answer(SMALL, quotes=["Used for pain."]).text
     cut = _drop_body_line(text, "Used for pain.")
     assert not check_answer(SMALL, cut).ok
 
@@ -177,7 +177,7 @@ def test_the_phrase_list_is_the_sealed_one() -> None:
 def test_mcp_compose_answer(tmp_path: Path) -> None:
     pipeline(tmp_path).run("apixaban", set_id=ELIQUIS_SET_ID, source_version=ELIQUIS_VERSION)
     tools = OddTools(data_root=tmp_path / "data")
-    result = tools.compose_answer(ELIQUIS_SET_ID, question_type="interactions", summary="S.")
+    result = tools.compose_answer(ELIQUIS_SET_ID, question_type="interactions", quotes=[])
     assert result["status"] == "ok"
     assert result["check"]["ok"] is True
     assert result["answer"].startswith("Source: DailyMed (US FDA) | set_id " + ELIQUIS_SET_ID)
@@ -192,3 +192,111 @@ def test_one_body_line_cannot_stand_for_a_unit_and_loose_text_at_once() -> None:
     )
     text = compose_answer(label).text
     assert not check_answer(label, _drop_body_line(text, "Budesonide")).ok
+
+
+# --- #40-B: quotes-only summary ---------------------------------------------
+
+DOSE = _label(
+    _section(
+        "34081-0",
+        "Pediatric Use",
+        "<paragraph>Do not use in children under 2 years. "
+        "Use with care in    older children.</paragraph>"
+        "<paragraph>Hepatic failure may occur.</paragraph>",
+    )
+)
+
+
+def test_whole_sentences_are_listed_with_the_section_odd_adds() -> None:
+    quotes = ["Use with care in older children.", "Hepatic failure may occur."]
+    answer = compose_answer(DOSE, quotes=quotes)
+    assert answer.check.ok
+    assert '- "Use with care in older children." (section: Pediatric Use)' in answer.text
+    assert answer.meta["quotes"] == 2
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "Do not use in children.",  # condition dropped: not in the label
+        "Do not use in children",  # cut before the condition
+        "children under 2 years.",  # starts mid-sentence
+        "Do not use in children under 2 years. Use with care",  # ends mid-sentence
+        "Use with care in older children. Hepatic failure may occur.",  # two units
+        "",
+    ],
+)
+def test_a_quote_that_is_not_whole_sentences_of_one_unit_fails(quote: str) -> None:
+    with pytest.raises(AnswerIncomplete) as error:
+        compose_answer(DOSE, quotes=[quote])
+    assert error.value.details["bad_quotes"][0]["index"] == 0
+
+
+def test_too_many_or_too_long_quotes_fail() -> None:
+    with pytest.raises(AnswerIncomplete):
+        compose_answer(DOSE, quotes=["Hepatic failure may occur."] * 13)
+    with pytest.raises(AnswerIncomplete):
+        long = "a" * 3001 + "."
+        compose_answer(_label(_section("1", "T", f"<paragraph>{long}</paragraph>")), quotes=[long])
+
+
+def _one(text: str) -> bytes:
+    return _label(_section("34068-7", "DOSAGE", f"<paragraph>{text}</paragraph>"))
+
+
+@pytest.mark.parametrize(
+    ("label_text", "quote"),
+    [
+        # review of PR #19: each of these drops a condition and must fail
+        ("Not approved in the U.S. for use in children.", "Not approved in the U.S."),
+        ("Contraindicated in pts. with severe hepatic impairment.", "Contraindicated in pts."),
+        (
+            "Contraindicated in pts. with severe hepatic impairment.",
+            "with severe hepatic impairment.",
+        ),
+        ("Use caution, e.g. in the elderly, if CrCl is below 30 mL/min.", "Use caution, e.g."),
+        ("The usual dose is 5 mg. daily in adults over 65 years only.", "The usual dose is 5 mg."),
+        ("Approx. 2% of patients died.", "2% of patients died."),
+        ("In patients with hepatic impairment: reduce the dose by 50%.", "reduce the dose by 50%."),
+        ("Take 5 mg (max 10 mg.) only with food.", "Take 5 mg (max 10 mg.)"),
+        ("Adults: 2 tsp. 4 times a day only after meals.", "Adults: 2 tsp."),
+        ("Give 20 mEq. 2 times daily if serum potassium is low.", "Give 20 mEq."),
+        ("Infuse 10 mg/kg. 2 doses only in children over 2 years.", "Infuse 10 mg/kg."),
+    ],
+)
+def test_abbreviations_colons_and_parentheses_are_not_sentence_ends(
+    label_text: str, quote: str
+) -> None:
+    with pytest.raises(AnswerIncomplete):
+        compose_answer(_one(label_text), quotes=[quote])
+
+
+@pytest.mark.parametrize(
+    ("label_text", "quote"),
+    [
+        ("Take 2.5 mg daily. Do not crush.", "Do not crush."),
+        ("Take 2.5 mg daily. Do not crush.", "Take 2.5 mg daily."),
+        ('Patients said "stop." Monitor INR weekly.', "Monitor INR weekly."),
+        ("Is it safe? Yes, in adults.", "Is it safe?"),
+    ],
+)
+def test_real_sentence_ends_still_pass(label_text: str, quote: str) -> None:
+    assert compose_answer(_one(label_text), quotes=[quote]).check.ok
+
+
+def test_a_sentence_in_two_chapters_names_both() -> None:
+    label = _label(
+        _section("34081-0", "Pediatric Use", "<paragraph>Not recommended.</paragraph>")
+        + _section("88829-7", "Hepatic Impairment", "<paragraph>Not recommended.</paragraph>")
+    )
+    text = compose_answer(label, quotes=["Not recommended."]).text
+    assert '(section: Pediatric Use; Hepatic Impairment)' in text
+
+
+def test_mcp_quotes_must_be_a_list_of_text_and_summary_is_refused() -> None:
+    from odd.mcp.server import dispatch
+
+    for bad in ({"set_id": "x", "quotes": "Use."}, {"set_id": "x", "quotes": [None]},
+                {"set_id": "x", "summary": "S."}, {"set_id": "x", "quotes": ""}):
+        result = dispatch(OddTools(data_root=Path("/nonexistent")), "odd_compose_answer", bad)
+        assert result["error"]["code"] == "BAD_QUOTES"

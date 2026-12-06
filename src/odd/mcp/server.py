@@ -196,8 +196,10 @@ TOOL_DEFINITIONS: list[types.Tool] = [
             "is left out; question_type only moves the matching chapters to the top. "
             "Units with strongly worded warnings (death, overdose, reach of children, "
             "contraindicated, ...) are copied into a top block that says it is not "
-            "complete. Pass your own summary to have it placed on top; every claim in "
-            "it must be backed by the original text that follows. ODD checks that the "
+            "complete. You may pass up to 12 quotes (whole sentences copied from the "
+            "label, at most 3,000 characters in all) to be listed on top; you cannot "
+            "add words of your own, and ODD fails if a quote is not whole sentences "
+            "inside one unit of the label. ODD checks that the "
             "answer holds every unit of the raw label before returning it, and fails "
             "instead of returning a cut or partial answer. Quote from this answer, do "
             "not retype the label."
@@ -214,9 +216,14 @@ TOOL_DEFINITIONS: list[types.Tool] = [
                         "hepatic, renal, abuse, contra, boxed. Only changes the order."
                     ),
                 },
-                "summary": {
-                    "type": "string",
-                    "description": "Optional summary to put on top, backed by quotes.",
+                "quotes": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "maxItems": 12,
+                    "description": (
+                        "Optional. Whole sentences copied word for word from the label, "
+                        "in the order you want them shown. No words of your own."
+                    ),
                 },
                 "max_chars": {
                     "type": "integer",
@@ -280,12 +287,28 @@ def dispatch(tools: OddTools, name: str, arguments: dict[str, Any]) -> dict[str,
                 str(arguments.get("set_id", "")),
                 arguments.get("source_version"),
                 arguments.get("question_type"),
-                str(arguments.get("summary") or ""),
+                _quotes_argument(arguments),
                 int(max_chars) if max_chars is not None else None,
             )
     except ToolError as error:
         return error.as_dict()
     return ToolError("UNKNOWN_TOOL", f"no such tool: {name}", tool=name).as_dict()
+
+
+def _quotes_argument(arguments: dict[str, Any]) -> list[str]:
+    """#40-B: quotes must be a list of text. The free-text summary of the first design is gone."""
+
+    if "summary" in arguments:
+        raise ToolError(
+            "BAD_QUOTES",
+            "summary is no longer accepted; pass quotes (whole sentences from the label)",
+        )
+    quotes = arguments.get("quotes")
+    if quotes is None:
+        return []
+    if not isinstance(quotes, list) or not all(isinstance(q, str) for q in quotes):
+        raise ToolError("BAD_QUOTES", "quotes must be a list of text")
+    return quotes
 
 
 def create_server(*, data_root: Path | None = None, tools: OddTools | None = None) -> Server:
