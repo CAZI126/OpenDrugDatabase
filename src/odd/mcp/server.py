@@ -26,7 +26,8 @@ SERVER_INSTRUCTIONS = (
     "evidence locators. Work in this order: odd_find_documents to see which "
     "preserved documents a name matches, odd_get_section_index to see what a "
     "document contains without reading it, odd_get_evidence_slice to read only "
-    "the sections you name, and odd_verify_document to re-check any of it "
+    "the sections you name, odd_compose_answer to get the whole label as an answer "
+    "body that ODD assembles and checks, and odd_verify_document to re-check any of it "
     "against the preserved bytes. Every tool reads what is already preserved "
     "under the data root and retrieves nothing, so an FDA archive that was "
     "never preserved reads as NOT_PRESERVED rather than being fetched. ODD "
@@ -89,6 +90,32 @@ TOOL_DEFINITIONS: list[types.Tool] = [
         annotations=_READ_ONLY,
     ),
     types.Tool(
+        name="odd_find_in_document",
+        description=(
+            "List the sections of one preserved document whose own title or own "
+            "text states any of the given terms (case-insensitive), with a count "
+            "per term and the evidence locator of each. Carries no section text "
+            "and ranks nothing: use it to see where a word occurs, then name those "
+            "locators in odd_get_evidence_slice. Highlights are searched too and "
+            "counted apart in highlights_hits; the contents of images are not "
+            "searched."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "set_id": _SET_ID,
+                "terms": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "1 to 10 words or phrases to look for",
+                },
+                "source_version": _SOURCE_VERSION,
+            },
+            "required": ["set_id", "terms"],
+        },
+        annotations=_READ_ONLY,
+    ),
+    types.Tool(
         name="odd_get_evidence_slice",
         description=(
             "Return only the sections you name, matched exactly by section code or "
@@ -138,7 +165,10 @@ TOOL_DEFINITIONS: list[types.Tool] = [
             "consistency. Name an application_number to carry the same "
             "re-verification through the FDA link -- the preserved archive is "
             "re-hashed, its cited rows re-read, and the exact-identity match "
-            "recomputed. Returns VERIFIED or FAILED with the reasons."
+            "recomputed. Name a unii to also check that the document declares "
+            "that active ingredient (substance or active moiety); a document "
+            "that declares no UNII fails that check as unknown. Returns VERIFIED "
+            "or FAILED with the reasons."
         ),
         inputSchema={
             "type": "object",
@@ -146,6 +176,63 @@ TOOL_DEFINITIONS: list[types.Tool] = [
                 "set_id": _SET_ID,
                 "application_number": _APPLICATION_NUMBER,
                 "source_version": _SOURCE_VERSION,
+                "unii": {
+                    "type": "string",
+                    "description": (
+                        "FDA UNII of the active ingredient you expect, e.g. from GSRS. "
+                        "Matched against the substance and active-moiety codes the "
+                        "label itself declares."
+                    ),
+                },
+            },
+            "required": ["set_id"],
+        },
+        annotations=_READ_ONLY,
+    ),
+    types.Tool(
+        name="odd_compose_answer",
+        description=(
+            "Return the whole preserved label as an answer body that ODD itself "
+            "assembles: every section's original text, the Highlights, and a named "
+            "marker for every image (with the label's own image description). Nothing "
+            "is left out; question_type only moves the matching chapters to the top. "
+            "Units with strongly worded warnings (death, overdose, reach of children, "
+            "contraindicated, ...) are copied into a top block that says it is not "
+            "complete. You may pass up to 12 quotes (whole sentences copied from the "
+            "label, at most 3,000 characters in all) to be listed on top; you cannot "
+            "add words of your own, and ODD fails if a quote is not whole sentences "
+            "inside one unit of the label. ODD checks that the "
+            "answer holds every unit of the raw label before returning it, and fails "
+            "instead of returning a cut or partial answer. Quote from this answer, do "
+            "not retype the label."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "set_id": _SET_ID,
+                "source_version": _SOURCE_VERSION,
+                "question_type": {
+                    "type": "string",
+                    "description": (
+                        "Optional. One of pediatric, geriatric, interactions, preg_lact, "
+                        "hepatic, renal, abuse, contra, boxed. Only changes the order."
+                    ),
+                },
+                "quotes": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "maxItems": 12,
+                    "description": (
+                        "Optional. Whole sentences copied word for word from the label, "
+                        "in the order you want them shown. No words of your own."
+                    ),
+                },
+                "max_chars": {
+                    "type": "integer",
+                    "description": (
+                        "Optional limit. An answer larger than this fails; it is never cut."
+                    ),
+                },
             },
             "required": ["set_id"],
         },
@@ -163,6 +250,17 @@ def dispatch(tools: OddTools, name: str, arguments: dict[str, Any]) -> dict[str,
         if name == "odd_get_section_index":
             return tools.get_section_index(
                 str(arguments.get("set_id", "")), arguments.get("source_version")
+            )
+        if name == "odd_find_in_document":
+            terms = arguments.get("terms") or []
+            if isinstance(terms, str):
+                terms = [terms]
+            if not isinstance(terms, list):
+                raise ToolError("BLANK_QUERY", "terms must be a list of non-blank text")
+            return tools.find_in_document(
+                str(arguments.get("set_id", "")),
+                terms,
+                arguments.get("source_version"),
             )
         if name == "odd_get_evidence_slice":
             codes = arguments.get("section_codes") or []
@@ -183,10 +281,36 @@ def dispatch(tools: OddTools, name: str, arguments: dict[str, Any]) -> dict[str,
                 str(arguments.get("set_id", "")),
                 arguments.get("application_number"),
                 arguments.get("source_version"),
+                arguments.get("unii"),
+            )
+        if name == "odd_compose_answer":
+            max_chars = arguments.get("max_chars")
+            return tools.compose_answer(
+                str(arguments.get("set_id", "")),
+                arguments.get("source_version"),
+                arguments.get("question_type"),
+                _quotes_argument(arguments),
+                int(max_chars) if max_chars is not None else None,
             )
     except ToolError as error:
         return error.as_dict()
     return ToolError("UNKNOWN_TOOL", f"no such tool: {name}", tool=name).as_dict()
+
+
+def _quotes_argument(arguments: dict[str, Any]) -> list[str]:
+    """#40-B: quotes must be a list of text. The free-text summary of the first design is gone."""
+
+    if "summary" in arguments:
+        raise ToolError(
+            "BAD_QUOTES",
+            "summary is no longer accepted; pass quotes (whole sentences from the label)",
+        )
+    quotes = arguments.get("quotes")
+    if quotes is None:
+        return []
+    if not isinstance(quotes, list) or not all(isinstance(q, str) for q in quotes):
+        raise ToolError("BAD_QUOTES", "quotes must be a list of text")
+    return quotes
 
 
 def create_server(*, data_root: Path | None = None, tools: OddTools | None = None) -> Server:

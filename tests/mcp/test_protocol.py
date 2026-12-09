@@ -28,8 +28,10 @@ APPLICATION = "NDA202155"
 EXPECTED_TOOLS = [
     "odd_find_documents",
     "odd_get_section_index",
+    "odd_find_in_document",
     "odd_get_evidence_slice",
     "odd_verify_document",
+    "odd_compose_answer",
 ]
 
 
@@ -94,6 +96,7 @@ def test_every_advertised_tool_declares_its_required_arguments() -> None:
     assert "section_codes" in slice_properties
     assert "section_locators" in slice_properties
     assert required["odd_verify_document"] == ["set_id"]
+    assert required["odd_find_in_document"] == ["set_id", "terms"]
 
 
 def test_the_whole_eliquis_question_runs_end_to_end_over_the_protocol(

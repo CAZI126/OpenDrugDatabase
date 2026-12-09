@@ -68,6 +68,7 @@ from odd.parsers.spl.parser import (
     Q,
     SPLParser,
     build_locator_map,
+    extract_active_ingredient_unii,
     parse_document_root,
     read_section_evidence,
 )
@@ -383,7 +384,9 @@ class CorePipeline:
         return EvidenceResult(payload=payload, path=path, status=status)
 
     # 7. walk the structured data back to the preserved bytes and re-verify
-    def verify(self, payload: dict[str, Any]) -> VerificationReport:
+    def verify(
+        self, payload: dict[str, Any], *, expected_unii: str | None = None
+    ) -> VerificationReport:
         """Re-verify an evidence bundle against the raw source it points at.
 
         Only the bundle is trusted as input. Every fact it asserts about the raw
@@ -450,6 +453,8 @@ class CorePipeline:
             return VerificationReport(ok=False, checks=tuple(checks))
 
         checks.append(self._check_document_identity(root, source))
+        if expected_unii is not None:
+            checks.append(_check_active_ingredient_unii(root, expected_unii))
 
         locators = build_locator_map(root)
         for index, section in enumerate(sections):
@@ -528,8 +533,13 @@ class CorePipeline:
         index_only: bool = False,
         slice_only: bool = False,
         application_numbers: tuple[str, ...] = (),
+        expected_unii: str | None = None,
     ) -> dict[str, Any]:
         """Run the whole path for one drug and return every step's result."""
+
+        if index_only and expected_unii is not None:
+            # An index run skips verification, so the UNII check would be dropped.
+            raise ValueError("expected_unii needs verification; it cannot be used with index_only")
 
         acquisition = self.acquire(drug, set_id=set_id, source_version=source_version)
         if acquisition.raw is None:
@@ -575,7 +585,7 @@ class CorePipeline:
                 "status": "indexed",
                 "verification": None,
             }
-        verification = self.verify(evidence.payload)
+        verification = self.verify(evidence.payload, expected_unii=expected_unii)
         return {
             "acquisition": acquisition.as_dict(),
             "evidence": evidence.payload,
@@ -1508,3 +1518,33 @@ def _reverify_section(
         "section_name": section.get("section_name"),
         "xml_locator": locator,
     }
+
+
+def _check_active_ingredient_unii(root: ElementTree.Element, expected: str) -> Check:
+    """#35: does the document declare the requested ingredient, by UNII?
+
+    A document that declares no UNII at all is reported as unknown and the check
+    does not pass, so it can never be read as a match.
+    """
+
+    wanted = expected.strip().upper()
+    declared = extract_active_ingredient_unii(root)
+    if not wanted:
+        return Check("active_ingredient_unii", False, "requested UNII is blank")
+    if not declared.declared:
+        return Check(
+            "active_ingredient_unii",
+            False,
+            f"UNKNOWN: the raw source declares no UNII for its active ingredients "
+            f"(requested {wanted})",
+        )
+    found = declared.contains(wanted)
+    return Check(
+        "active_ingredient_unii",
+        found,
+        f"requested UNII {wanted} is declared by the raw source "
+        f"(substances {list(declared.substances)}, moieties {list(declared.moieties)})"
+        if found
+        else f"requested UNII {wanted} is not declared by the raw source "
+        f"(substances {list(declared.substances)}, moieties {list(declared.moieties)})",
+    )

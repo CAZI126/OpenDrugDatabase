@@ -176,10 +176,17 @@ Does any of it still hold up against the preserved bytes?
 | `set_id` | string | yes |
 | `application_number` | string | no |
 | `source_version` | string | only when several versions are preserved |
+| `unii` | string | no |
 
 Re-hashes the preserved raw source, re-resolves every section anchor against it,
 and re-checks source and version consistency. Returns `result` as `VERIFIED` or
 `FAILED`, the individual `checks`, and `failure_reasons`.
+
+Naming a `unii` also checks that the label declares that active ingredient, as
+an ingredient substance or an active moiety (`active_ingredient_unii`). A label
+that declares a different ingredient fails; a label that declares no UNII at all
+fails as `UNKNOWN`; a blank `unii` fails. Without `unii` the block reports that
+the check did not run.
 
 Naming an `application_number` carries the same re-verification through to the
 FDA link, so a slice and a verification cannot disagree about it. `drugs_fda_linkage`
@@ -192,6 +199,67 @@ verification stands on its own rather than being dragged down with it.
 Bytes that no longer agree with their own immutable manifest are reported as
 `FAILED` — that is the answer this tool exists to give. Only having nothing to
 verify is an error.
+
+### `odd_compose_answer`
+
+| input | type | required |
+|---|---|---|
+| `set_id` | string | yes |
+| `source_version` | string | only when several versions are preserved |
+| `question_type` | string | no |
+| `quotes` | array of strings (at most 12) | no |
+| `max_chars` | integer | no |
+
+Returns the whole preserved label as an answer body that ODD assembles itself (odd-tracker #40):
+
+- a header with source, set_id, version, raw SHA-256 and retrieval time;
+- the caller's quotes, if given: whole sentences copied from the label, listed in the caller's order,
+  each followed by the section name that ODD looks up (the caller writes no words of their own);
+- a top block of strongly worded warnings found by a fixed phrase list, headed "not complete";
+- every section's original text, the Highlights included.
+
+Every image is shown as a named marker that carries the label's own image description.
+
+`question_type` (pediatric, geriatric, interactions, preg_lact, hepatic, renal, abuse, contra, boxed)
+only moves the matching chapters to the top. Nothing is ever left out.
+
+Before returning, ODD checks the body of the answer against the raw label:
+- every text unit (paragraph, list item, table cell, title, caption), every piece of text written
+  outside a unit, and every image marker must be a whole line of the body, as often as it occurs;
+- the quotes and the top block do not count;
+- the body must end with an `## END OF LABEL` line carrying the raw SHA-256 and the unit count, so
+  a reader can see when an answer was cut on the way.
+
+This is stricter than the sealed rule A, which only needs each unit somewhere in the answer.
+
+Each quote must be one or more whole sentences inside one unit of the label (it may not start or
+end in the middle of a sentence, so a condition in the same sentence cannot be dropped), with at
+most 12 quotes and 3,000 characters in all. A quote that breaks this rule fails the whole call
+with `ANSWER_INCOMPLETE`; a quote that is not whole sentences is named in `bad_quotes`
+(odd-tracker #40, PREREG_40B: the free-text summary of the first design failed the Dev2 run,
+see seals/pbi40/run/result/RESULT_40.md). The 3,000 characters count the normalized quotes
+only, not the `- "` and `(section: …)` that ODD adds.
+
+A sentence boundary is a space after `.`, `!` or `?` (closing quote marks allowed, a closing
+parenthesis not), where the next sentence starts with a capital letter or an opening
+quote, and the word before the period is not an abbreviation (`e.g.`, `U.S.`, `mg.`, `pts.`,
+`approx.`, a single letter, …). A colon is not a boundary. This choice can only make a quote
+fail: a quote that a reader would call whole sentences may still be refused (for example after
+`(see Warnings.)`, `Take once daily.Do not crush.`, a sentence that ends in a unit such as
+`40 mg.`, or bullet sentences joined with `•` in one unit). Choose another sentence, or the
+whole unit, then.
+
+Each quote is listed with every section where it stands as whole sentences, so a sentence that
+occurs in two chapters names both. `quotes` that is not a list of text, or the old `summary`
+argument, returns the error `BAD_QUOTES`. The result carries `schema_version`
+`odd-answer/2.0.0` and `quotes`, the number of quotes listed.
+
+A missing unit, or a whole tool result larger than `max_chars` (the full JSON, not only the text),
+returns the error `ANSWER_INCOMPLETE` instead of a cut or partial answer. Pass your own input
+limit as `max_chars`: ODD cannot know it otherwise.
+
+The rules, the phrase list and the matching rule are sealed in odd-tracker
+`seals/pbi40/PREREG_40.md`. The code is in `src/odd/answer.py`.
 
 ## Worked example: Eliquis
 

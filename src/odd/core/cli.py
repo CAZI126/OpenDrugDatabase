@@ -16,7 +16,9 @@ from typing import Any, TextIO
 
 from odd.catalog import CatalogError, build_document_catalog, verify_document_catalog
 from odd.core.batch import read_manifest, read_set_id_file, run_batch
+from odd.core.outcome import TransportOutcome, outcome_for_error, outcome_for_result
 from odd.core.pipeline import CorePipeline
+from odd.core.selective import CORE_INDEX_SCHEMA_VERSION
 from odd.errors import ODDError
 from odd.provenance.canonical import canonical_json_bytes
 
@@ -58,6 +60,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     verify.add_argument("--set-id", required=True)
     verify.add_argument("--source-version")
+    _add_unii_option(verify)
     verify.add_argument(
         "--artifact",
         default="evidence.json",
@@ -74,6 +77,7 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--source-version")
     _add_section_filters(run)
     _add_drugsfda_option(run)
+    _add_unii_option(run)
     _add_selective_options(run)
 
     batch = commands.add_parser(
@@ -193,6 +197,18 @@ def _add_selective_options(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _add_unii_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--unii",
+        default=None,
+        metavar="UNII",
+        help=(
+            "also check that the document declares this active-ingredient UNII "
+            "(substance or active moiety); a mismatch or a document with no UNII fails"
+        ),
+    )
+
+
 def _add_drugsfda_option(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--include-drugsfda",
@@ -222,7 +238,11 @@ def _add_section_filters(parser: argparse.ArgumentParser) -> None:
 
 
 def main(argv: Sequence[str] | None = None, stream: TextIO | None = None) -> int:
-    arguments = build_parser().parse_args(argv)
+    parser = build_parser()
+    arguments = parser.parse_args(argv)
+    if getattr(arguments, "unii", None) is not None and getattr(arguments, "index_only", False):
+        # --index-only skips verification, so a UNII check would be silently dropped.
+        parser.error("--unii needs verification and cannot be combined with --index-only")
     pipeline = CorePipeline(data_root=arguments.data_dir)
     try:
         payload, code = _dispatch(pipeline, arguments)
@@ -230,10 +250,32 @@ def main(argv: Sequence[str] | None = None, stream: TextIO | None = None) -> int
         _emit(error.as_dict(), stream)
         return 1
     except ODDError as error:
-        _emit({"error": error.as_dict(), "status": "error"}, stream)
+        _emit(
+            {
+                "error": error.as_dict(),
+                "status": "error",
+                "transport_outcome": outcome_for_error(error.category).value,
+            },
+            stream,
+        )
         return 1
+    if arguments.command not in _NO_OUTCOME_COMMANDS and "transport_outcome" not in payload:
+        payload = {**payload, "transport_outcome": _result_outcome(arguments, payload).value}
     _emit(payload if arguments.print_evidence else _summarize(payload), stream)
     return code
+
+
+# PBI #37 leaves these commands' output unchanged (docs/transport_outcome_table.md).
+_NO_OUTCOME_COMMANDS = frozenset({"batch", "catalog"})
+
+
+def _result_outcome(arguments: argparse.Namespace, payload: dict[str, Any]) -> TransportOutcome:
+    return outcome_for_result(
+        arguments.command,
+        str(payload.get("status", "")),
+        set_id_pinned=getattr(arguments, "set_id", None) is not None,
+        version_pinned=getattr(arguments, "source_version", None) is not None,
+    )
 
 
 def _dispatch(
@@ -305,11 +347,21 @@ def _dispatch(
         evidence = pipeline.load_evidence(
             arguments.set_id, arguments.source_version, file_name=arguments.artifact
         )
-        report = pipeline.verify(evidence.payload)
+        report = pipeline.verify(evidence.payload, expected_unii=arguments.unii)
+        status = "verified" if report.ok else "verification_failed"
         return (
             {
                 "evidence_path": str(evidence.path),
-                "status": "verified" if report.ok else "verification_failed",
+                "status": status,
+                # Decided here, from what was loaded: an index is known by its
+                # schema, not by the name the caller typed (table v2).
+                "transport_outcome": outcome_for_result(
+                    "verify",
+                    status,
+                    set_id_pinned=True,
+                    version_pinned=arguments.source_version is not None,
+                    is_index=evidence.payload.get("schema_version") == CORE_INDEX_SCHEMA_VERSION,
+                ).value,
                 "verification": report.as_dict(),
             },
             0 if report.ok else 1,
@@ -325,6 +377,7 @@ def _dispatch(
         index_only=arguments.index_only,
         slice_only=arguments.slice_only,
         application_numbers=tuple(arguments.application_number),
+        expected_unii=arguments.unii,
     )
     if run["status"] in {"ambiguous", "unknown"}:
         return run, _UNRESOLVED_EXIT

@@ -22,11 +22,14 @@ No tool contains a branch for a particular drug, application, or manufacturer.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import json
+import re
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from odd.answer import AnswerIncomplete, compose_answer
 from odd.catalog import (
     CATALOG_CANDIDATE_FIELDS,
     CATALOG_FRESHNESS_NOT_CHECKED,
@@ -35,8 +38,10 @@ from odd.catalog import (
 )
 from odd.core.evidence import UNKNOWN
 from odd.core.pipeline import CorePipeline
+from odd.core.tables import footnote_ids, section_highlights
 from odd.errors import AmbiguousSourceSelection, ODDError, SourceNotFound
 from odd.models import NormalizedDocument, RawDocument
+from odd.parsers.spl.parser import build_locator_map, parse_document_root
 from odd.provenance.hashing import sha256_file
 
 VERIFIED = "VERIFIED"
@@ -47,6 +52,8 @@ EXACT = "EXACT"
 # Stable machine-readable reasons. They describe what was observed, never what
 # ODD concluded about a product.
 BLANK_QUERY = "BLANK_QUERY"
+TOO_MANY_TERMS = "TOO_MANY_TERMS"
+MAX_FIND_TERMS = 10
 NO_SECTION_CODES = "NO_SECTION_CODES"
 NOT_PRESERVED = "NOT_PRESERVED"
 NOT_FOUND = "NOT_FOUND"
@@ -69,6 +76,17 @@ _NO_SELECTION_NOTE = (
     "text matched the query is listed here in storage order; name the set_id you "
     "want in the next call."
 )
+_FIND_NOTE = (
+    "Each listed section states at least one term in its own title or own text "
+    "(counted in `hits`) or in its own Highlights excerpts (counted in "
+    "`highlights_hits`), case-insensitive; a parent does not include its "
+    "subsections. The contents of images are not searched: a term shown only in "
+    "an image is not found here. ODD does not rank or choose: name the "
+    "evidence_locator of each section you want in odd_get_evidence_slice."
+)
+_FIND_SEARCHED = ["title", "text (table rows run together)", "highlights"]
+_FIND_NOT_SEARCHED = ["image contents (only the image markers exist)"]
+_WHITESPACE = re.compile(r"\s+")
 _EVIDENCE_NOTE = (
     "Open raw_path relative to the ODD data root, confirm its SHA-256 equals "
     "raw_sha256, then resolve evidence.xml_locator from the document root to "
@@ -76,6 +94,32 @@ _EVIDENCE_NOTE = (
 )
 
 __all__ = ["OddTools", "ToolError"]
+
+
+def _highlights_by_locator(raw: RawDocument) -> dict[str, list[str]]:
+    """Each section's own Highlights excerpt texts, keyed by the section's locator.
+
+    Read from the preserved bytes after their digest is checked, with the same
+    extraction the evidence slice returns in ``highlights``, so search and slice
+    can never disagree about what the Highlights state.
+    """
+
+    root = parse_document_root(
+        Path(raw.label_path).read_bytes(), expected_raw_sha256=raw.identity.raw_sha256
+    )
+    locators = build_locator_map(root)
+    names = footnote_ids(root)
+    found: dict[str, list[str]] = {}
+    for element, locator in locators.items():
+        if not isinstance(element.tag, str) or not element.tag.endswith("section"):
+            continue
+        texts = [
+            str(item["text"])
+            for item in section_highlights(element, locators=locators, names=names)
+        ]
+        if texts:
+            found[locator] = texts
+    return found
 
 
 class ToolError(Exception):
@@ -185,6 +229,82 @@ class OddTools:
             ],
             "carries_section_text": False,
             "note": index["retrieval_note"],
+        }
+
+    # -- 2b. where in one document does a word occur? ---------------------
+    def find_in_document(
+        self, set_id: str, terms: list[str], source_version: str | None = None
+    ) -> dict[str, Any]:
+        """List the sections whose own title or text states any of ``terms``.
+
+        Carries no section text: it only tells a caller where to look, with a
+        count per term. Nothing is ranked, chosen, or added.
+        """
+
+        if len(terms) > MAX_FIND_TERMS:
+            raise ToolError(
+                TOO_MANY_TERMS,
+                f"at most {MAX_FIND_TERMS} search terms per call",
+                count=len(terms),
+            )
+        wanted: list[str] = []
+        folded: list[str] = []
+        for term in terms:
+            if not isinstance(term, str) or not term.strip():
+                raise ToolError(BLANK_QUERY, "every search term must be non-blank text")
+            cleaned = term.strip()
+            key = _WHITESPACE.sub(" ", cleaned.casefold())
+            if key not in folded:
+                wanted.append(cleaned)
+                folded.append(key)
+        if not wanted:
+            raise ToolError(BLANK_QUERY, "at least one search term is required")
+        stored = self._resolve(set_id, source_version)
+        found: list[dict[str, Any]] = []
+        sections = stored.normalized.sections
+        highlights = _highlights_by_locator(stored.raw)
+        for section in sections:
+            # Only what the label states is searched: a missing heading is an
+            # empty title here, never the placeholder the index displays.
+            title = _WHITESPACE.sub(" ", (section.original_heading or "").casefold())
+            text = _WHITESPACE.sub(" ", section.original_text.casefold())
+            hits = {
+                term: title.count(needle) + text.count(needle)
+                for term, needle in zip(wanted, folded, strict=True)
+            }
+            # Highlights sit outside <text>, so they are counted apart: a term
+            # stated only there must still be found (#29), never joined to text.
+            excerpts = [
+                _WHITESPACE.sub(" ", piece.casefold())
+                for piece in highlights.get(section.source_locator, [])
+            ]
+            highlights_hits = {
+                term: sum(piece.count(needle) for piece in excerpts)
+                for term, needle in zip(wanted, folded, strict=True)
+            }
+            if any(hits.values()) or any(highlights_hits.values()):
+                found.append(
+                    {
+                        "sequence_index": section.sequence_index,
+                        "section_code": section.source_section_code or UNKNOWN,
+                        "section_title": section.original_heading or UNKNOWN,
+                        "depth": section.depth,
+                        "evidence_locator": section.source_locator,
+                        "text_length": len(section.original_text),
+                        "hits": hits,
+                        "highlights_hits": highlights_hits,
+                    }
+                )
+        return {
+            "status": "ok",
+            "document": self._document_block(stored),
+            "terms": wanted,
+            "sections_searched": len(sections),
+            "searched_parts": list(_FIND_SEARCHED),
+            "not_searched": list(_FIND_NOT_SEARCHED),
+            "sections": found,
+            "carries_section_text": False,
+            "note": _FIND_NOTE,
         }
 
     # -- 3. only the passages that were named ------------------------------
@@ -341,6 +461,7 @@ class OddTools:
         set_id: str,
         application_number: str | None = None,
         source_version: str | None = None,
+        unii: str | None = None,
     ) -> dict[str, Any]:
         """Walk a bundle back to the preserved raw source and report.
 
@@ -386,7 +507,10 @@ class OddTools:
                 # Nothing written yet is not a verification failure; build the
                 # bundle from the preserved bytes and verify that.
                 evidence = self._extract(stored)
-        report = self.pipeline.verify(evidence.payload)
+        # A blank UNII is a request that cannot match, not "no request": it fails,
+        # the same as the command line's --unii " ".
+        wanted_unii = None if unii is None else str(unii).strip()
+        report = self.pipeline.verify(evidence.payload, expected_unii=wanted_unii)
         checks = {check.name: check for check in report.checks}
 
         def state(name: str) -> dict[str, Any]:
@@ -404,6 +528,10 @@ class OddTools:
             "source_version_consistency": {
                 "document_identity": state("document_identity"),
                 "raw_metadata": state("raw_metadata"),
+            },
+            "active_ingredient_unii": {
+                "requested_unii": unii,
+                **state("active_ingredient_unii"),
             },
             "drugs_fda_linkage": self._linkage_block(evidence.payload, wanted, state),
             "checks": [check.as_dict() for check in report.checks],
@@ -478,6 +606,52 @@ class OddTools:
             else FAILED
         )
         return block
+
+    def compose_answer(
+        self,
+        set_id: str,
+        source_version: str | None = None,
+        question_type: str | None = None,
+        quotes: Sequence[str] = (),
+        max_chars: int | None = None,
+    ) -> dict[str, Any]:
+        """#40: the whole preserved label, assembled and checked by ODD."""
+
+        stored = self._resolve(set_id, source_version)
+        raw = stored.raw
+        header = (
+            f"Source: DailyMed (US FDA) | set_id {raw.identity.source_document_id} | "
+            f"version {raw.identity.source_version} | "
+            f"raw SHA-256 {sha256_file(raw.label_path)} | "
+            f"retrieved {raw.identity.retrieved_at.isoformat()}"
+        )
+        try:
+            answer = compose_answer(
+                raw.label_path.read_bytes(),
+                question_type=question_type or None,
+                quotes=list(quotes),
+                header=header,
+                max_chars=max_chars,
+            )
+        except AnswerIncomplete as error:
+            raise ToolError("ANSWER_INCOMPLETE", error.message, **error.details) from error
+        payload = {
+            "status": "ok",
+            "set_id": raw.identity.source_document_id,
+            "source_version": raw.identity.source_version,
+            **answer.as_dict(),
+        }
+        # Measured the way the server sends it (server.py: indent=1, sort_keys=True).
+        size = len(json.dumps(payload, ensure_ascii=False, indent=1, sort_keys=True))
+        if max_chars is not None and size > max_chars:
+            # The limit applies to everything sent back, not only the answer text.
+            raise ToolError(
+                "ANSWER_INCOMPLETE",
+                "the whole label does not fit; the answer is not cut, it fails",
+                characters=size,
+                max_chars=max_chars,
+            )
+        return payload
 
     def _archive_digest(self, raw_path: Any) -> str:
         """Re-hash the preserved archive the bundle names, without retrieving it."""
