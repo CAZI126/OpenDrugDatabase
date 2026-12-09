@@ -15,16 +15,11 @@ import re
 from pathlib import Path
 from xml.etree import ElementTree
 
-import pytest
-
 from odd.mcp.server import TOOL_DEFINITIONS
 from tests.core.test_core_pipeline import ELIQUIS_SET_ID
 from tests.repro.test_gold_v2_weaknesses import V29_XML, _tools
 
 HL7 = "{urn:hl7-org:v3}"
-
-# Recorded failing first (before the fix), as the repro tests in this repo are.
-pytestmark = pytest.mark.xfail(strict=True, reason="#29: find does not search Highlights yet")
 
 
 def _element_at(root: ElementTree.Element, locator: str) -> ElementTree.Element:

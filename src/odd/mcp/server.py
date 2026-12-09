@@ -96,7 +96,9 @@ TOOL_DEFINITIONS: list[types.Tool] = [
             "text states any of the given terms (case-insensitive), with a count "
             "per term and the evidence locator of each. Carries no section text "
             "and ranks nothing: use it to see where a word occurs, then name those "
-            "locators in odd_get_evidence_slice. Highlights are not searched."
+            "locators in odd_get_evidence_slice. Highlights are searched too and "
+            "counted apart in highlights_hits; the contents of images are not "
+            "searched."
         ),
         inputSchema={
             "type": "object",

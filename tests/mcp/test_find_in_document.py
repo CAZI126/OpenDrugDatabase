@@ -87,7 +87,7 @@ def test_no_section_text_is_returned(tmp_path: Path) -> None:
     for entry in result["sections"]:
         assert set(entry) == {
             "sequence_index", "section_code", "section_title", "depth",
-            "evidence_locator", "text_length", "hits",
+            "evidence_locator", "text_length", "hits", "highlights_hits",
         }
 
 
