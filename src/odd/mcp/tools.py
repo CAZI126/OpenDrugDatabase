@@ -38,8 +38,10 @@ from odd.catalog import (
 )
 from odd.core.evidence import UNKNOWN
 from odd.core.pipeline import CorePipeline
+from odd.core.tables import footnote_ids, section_highlights
 from odd.errors import AmbiguousSourceSelection, ODDError, SourceNotFound
 from odd.models import NormalizedDocument, RawDocument
+from odd.parsers.spl.parser import build_locator_map, parse_document_root
 from odd.provenance.hashing import sha256_file
 
 VERIFIED = "VERIFIED"
@@ -76,10 +78,14 @@ _NO_SELECTION_NOTE = (
 )
 _FIND_NOTE = (
     "Each listed section states at least one term in its own title or own text "
-    "(case-insensitive; a parent's text does not include its subsections; "
-    "Highlights are not searched). ODD does not rank or choose: name the "
+    "(counted in `hits`) or in its own Highlights excerpts (counted in "
+    "`highlights_hits`), case-insensitive; a parent does not include its "
+    "subsections. The contents of images are not searched: a term shown only in "
+    "an image is not found here. ODD does not rank or choose: name the "
     "evidence_locator of each section you want in odd_get_evidence_slice."
 )
+_FIND_SEARCHED = ["title", "text (table rows run together)", "highlights"]
+_FIND_NOT_SEARCHED = ["image contents (only the image markers exist)"]
 _WHITESPACE = re.compile(r"\s+")
 _EVIDENCE_NOTE = (
     "Open raw_path relative to the ODD data root, confirm its SHA-256 equals "
@@ -88,6 +94,32 @@ _EVIDENCE_NOTE = (
 )
 
 __all__ = ["OddTools", "ToolError"]
+
+
+def _highlights_by_locator(raw: RawDocument) -> dict[str, list[str]]:
+    """Each section's own Highlights excerpt texts, keyed by the section's locator.
+
+    Read from the preserved bytes after their digest is checked, with the same
+    extraction the evidence slice returns in ``highlights``, so search and slice
+    can never disagree about what the Highlights state.
+    """
+
+    root = parse_document_root(
+        Path(raw.label_path).read_bytes(), expected_raw_sha256=raw.identity.raw_sha256
+    )
+    locators = build_locator_map(root)
+    names = footnote_ids(root)
+    found: dict[str, list[str]] = {}
+    for element, locator in locators.items():
+        if not isinstance(element.tag, str) or not element.tag.endswith("section"):
+            continue
+        texts = [
+            str(item["text"])
+            for item in section_highlights(element, locators=locators, names=names)
+        ]
+        if texts:
+            found[locator] = texts
+    return found
 
 
 class ToolError(Exception):
@@ -230,6 +262,7 @@ class OddTools:
         stored = self._resolve(set_id, source_version)
         found: list[dict[str, Any]] = []
         sections = stored.normalized.sections
+        highlights = _highlights_by_locator(stored.raw)
         for section in sections:
             # Only what the label states is searched: a missing heading is an
             # empty title here, never the placeholder the index displays.
@@ -239,7 +272,17 @@ class OddTools:
                 term: title.count(needle) + text.count(needle)
                 for term, needle in zip(wanted, folded, strict=True)
             }
-            if any(hits.values()):
+            # Highlights sit outside <text>, so they are counted apart: a term
+            # stated only there must still be found (#29), never joined to text.
+            excerpts = [
+                _WHITESPACE.sub(" ", piece.casefold())
+                for piece in highlights.get(section.source_locator, [])
+            ]
+            highlights_hits = {
+                term: sum(piece.count(needle) for piece in excerpts)
+                for term, needle in zip(wanted, folded, strict=True)
+            }
+            if any(hits.values()) or any(highlights_hits.values()):
                 found.append(
                     {
                         "sequence_index": section.sequence_index,
@@ -249,6 +292,7 @@ class OddTools:
                         "evidence_locator": section.source_locator,
                         "text_length": len(section.original_text),
                         "hits": hits,
+                        "highlights_hits": highlights_hits,
                     }
                 )
         return {
@@ -256,6 +300,8 @@ class OddTools:
             "document": self._document_block(stored),
             "terms": wanted,
             "sections_searched": len(sections),
+            "searched_parts": list(_FIND_SEARCHED),
+            "not_searched": list(_FIND_NOT_SEARCHED),
             "sections": found,
             "carries_section_text": False,
             "note": _FIND_NOTE,
