@@ -161,6 +161,12 @@ reads `411` in `text` and `41^{1}` in `text_marked`. A full audit of 3,872 local
 1,751 such places in 317 labels. `text` is kept as it is because the section digests are
 computed from it.
 
+A table cell's `text`, a table caption, a table footnote's `text` and a Highlights `text`
+leave a space where a footnote or a footnote reference sits (`tables_schema_version`
+`odd-section-tables/1.3.0`, odd-tracker #46): `1<footnote>note</footnote>5` reads `1 5` in a
+cell, not `15`. The section `text` is not changed by this (its digest is computed from it),
+so read numbers next to a footnote from `text_marked` there too.
+
 Supplying `application_number` also returns the Drugs@FDA record under
 `drugs_fda`, linked by **exact application-number identity only** — brand name,
 ingredient, and sponsor never create a link, and a prefix or a bare number is a
