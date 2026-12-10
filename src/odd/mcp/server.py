@@ -129,7 +129,10 @@ TOOL_DEFINITIONS: list[types.Tool] = [
             "as NOT_PRESERVED, which is not the same as NOT_FOUND. When "
             "text_flattens_tables is true, `text` runs table rows together: read "
             "every row from `tables`, not from `text`. A section's Highlights "
-            "excerpts come back in `highlights`."
+            "excerpts come back in `highlights`. Read numbers from `text_marked`, "
+            "not `text`: in `text` (and a table cell's `text`) a superscript or "
+            "subscript sticks to the number before it, so 41 with footnote 1 reads "
+            "411; `text_marked` writes it 41^{1}."
         ),
         inputSchema={
             "type": "object",
@@ -194,7 +197,9 @@ TOOL_DEFINITIONS: list[types.Tool] = [
         description=(
             "Return the whole preserved label as an answer body that ODD itself "
             "assembles: every section's original text, the Highlights, and a named "
-            "marker for every image (with the label's own image description). Nothing "
+            "marker for every image (with the label's own image description). "
+            "Superscripts are written ^{x} and subscripts _{x} (41^{1} is 41 with "
+            "footnote 1, not 411). Nothing "
             "is left out; question_type only moves the matching chapters to the top. "
             "Units with strongly worded warnings (death, overdose, reach of children, "
             "contraindicated, ...) are copied into a top block that says it is not "

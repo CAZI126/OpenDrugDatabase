@@ -154,6 +154,13 @@ from `tables`), and an `evidence` block with `xml_locator`, `section_sha256`, `t
 and `raw_sha256`. The `document` block carries the source URL, version, effective
 date, publisher, jurisdiction, and raw digest.
 
+**Read numbers from `text_marked`, not `text`** (odd-tracker #53). Each section and each table
+cell also carries `text_marked` (odd-markup, see `markup_version`). In `text`, a superscript or
+subscript sticks to the number before it: omeprazole's "41 %, footnote 1" (`41<sup>1</sup>`)
+reads `411` in `text` and `41^{1}` in `text_marked`. A full audit of 3,872 local labels found
+1,751 such places in 317 labels. `text` is kept as it is because the section digests are
+computed from it.
+
 Supplying `application_number` also returns the Drugs@FDA record under
 `drugs_fda`, linked by **exact application-number identity only** — brand name,
 ingredient, and sponsor never create a link, and a prefix or a bare number is a
