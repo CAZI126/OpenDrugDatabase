@@ -589,7 +589,7 @@ def test_the_rebuilt_block_sits_right_after_its_table_in_order() -> None:
         (
             "<table><tr><td><paragraph>1.73 m<sup>2</sup></paragraph>"
             "<paragraph>61 to 90 mL/min</paragraph></td></tr></table>",
-            "1.73 m2 61 to 90 mL/min",
+            "1.73 m^{2} 61 to 90 mL/min",
         ),
         ("<table><tr><td>15<footnote>For x</footnote></td></tr></table>", "15 For x"),
         ("<list><item>6-7<br/>3 to 4 days</item></list>", "6-7 3 to 4 days"),
@@ -601,3 +601,45 @@ def test_a_unit_keeps_a_space_at_every_break(inner: str, unit: str) -> None:
     answer = compose_answer(label)
     assert answer.check.ok
     assert unit in answer.text.splitlines()
+
+
+# --- #53: a superscript or subscript never sticks to the number before it ----------
+# Omeprazole v10 (0d3e1664-..., 14.1): the cell "41<sup>1</sup>" (41 %, footnote 1)
+# came out as "411" in the cell line and in the rebuilt row.
+_OMEPRAZOLE_LIKE = (
+    "<table><tbody>"
+    "<tr><td>Week 2</td><td>41<sup>1</sup></td><td>13</td></tr>"
+    "<tr><td>Week 8</td><td>82.7<sup>1,2</sup></td><td>48.1</td></tr>"
+    "</tbody></table>"
+)
+
+
+@pytest.mark.parametrize(
+    ("inner", "unit"),
+    [
+        (_OMEPRAZOLE_LIKE, "41^{1}"),
+        (_OMEPRAZOLE_LIKE, "82.7^{1,2}"),
+        ("<table><tr><td>6-7<sup>1</sup></td><td>99.96</td></tr></table>", "6-7^{1}"),
+        ("<paragraph>C<sub>21</sub>H<sub>31</sub>N<sub>3</sub>O<sub>5</sub>2H<sub>2</sub>O"
+         "</paragraph>", "C_{21}H_{31}N_{3}O_{5}2H_{2}O"),
+    ],
+)
+def test_a_superscript_or_subscript_is_marked_in_the_answer(inner: str, unit: str) -> None:
+    label = _label(_section("34092-7", "CLINICAL STUDIES", inner))
+    assert unit in parse_label(label).units
+    answer = compose_answer(label)
+    assert answer.check.ok
+    assert unit in answer.text.splitlines()
+    assert "411" not in answer.text and "82.71,2" not in answer.text
+
+
+def test_the_rebuilt_row_marks_a_superscript_as_its_cell_line_does() -> None:
+    answer = compose_answer(_label(_section("34092-7", "CLINICAL STUDIES", _OMEPRAZOLE_LIKE)))
+    lines = answer.text.splitlines()
+    assert "Week 2 | 41^{1} | 13" in lines
+    assert "Week 8 | 82.7^{1,2} | 48.1" in lines
+
+
+def test_the_answer_says_what_the_marks_mean() -> None:
+    head = compose_answer(SMALL).text.split(BODY_HEADING, 1)[0]
+    assert "^{" in head and "_{" in head

@@ -154,6 +154,13 @@ from `tables`), and an `evidence` block with `xml_locator`, `section_sha256`, `t
 and `raw_sha256`. The `document` block carries the source URL, version, effective
 date, publisher, jurisdiction, and raw digest.
 
+**Read numbers from `text_marked`, not `text`** (odd-tracker #53). Each section and each table
+cell also carries `text_marked` (odd-markup, see `markup_version`). In `text`, a superscript or
+subscript sticks to the number before it: omeprazole's "41 %, footnote 1" (`41<sup>1</sup>`)
+reads `411` in `text` and `41^{1}` in `text_marked`. A full audit of 3,872 local labels found
+1,751 such places in 317 labels. `text` is kept as it is because the section digests are
+computed from it.
+
 Supplying `application_number` also returns the Drugs@FDA record under
 `drugs_fda`, linked by **exact application-number identity only** — brand name,
 ingredient, and sponsor never create a link, and a prefix or a bare number is a
@@ -252,7 +259,17 @@ whole unit, then.
 Each quote is listed with every section where it stands as whole sentences, so a sentence that
 occurs in two chapters names both. `quotes` that is not a list of text, or the old `summary`
 argument, returns the error `BAD_QUOTES`. The result carries `schema_version`
-`odd-answer/2.0.0` and `quotes`, the number of quotes listed.
+`odd-answer/2.1.0` and `quotes`, the number of quotes listed.
+
+Since `odd-answer/2.1.0` (odd-tracker #53), a `<sup>` element is written `^{x}` and a `<sub>`
+element `_{x}` in the label text of the answer (the same marks as `text_marked`), and a note
+above the body says so. Only `<sup>`/`<sub>` are marked: a superscript written as
+`<content styleCode="superscript">` is not, in the answer or in `text_marked`. Inside the marks
+the answer keeps its own rules (a line break is a space, a footnote is its text), so the
+contents can differ from `text_marked`. Joined bare, a footnote mark stuck to the number before it: omeprazole's "41 %, footnote
+1" (`41<sup>1</sup>`) read `411`. The marks are part of each unit, so a quote that contains a
+superscript must contain its mark too. Characters `^ _ { }` that the label itself contains are
+not escaped here (unlike `text_marked`).
 
 A missing unit, or a whole tool result larger than `max_chars` (the full JSON, not only the text),
 returns the error `ANSWER_INCOMPLETE` instead of a cut or partial answer. Pass your own input

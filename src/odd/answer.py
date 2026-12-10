@@ -24,7 +24,7 @@ from xml.etree import ElementTree
 
 from odd.errors import ErrorCategory, ODDError
 
-ANSWER_SCHEMA_VERSION = "odd-answer/2.0.0"
+ANSWER_SCHEMA_VERSION = "odd-answer/2.1.0"
 _HL7 = "{urn:hl7-org:v3}"
 UNIT_TAGS = frozenset({"paragraph", "item", "td", "th", "title", "caption"})
 MEDIA_TAG = "observationMedia"
@@ -144,9 +144,26 @@ def _unit_text(element: ElementTree.Element) -> str:
     parts = [element.text or ""]
     for child in element:
         inner = _unit_text(child)
-        parts.append(f" {inner} " if _local(child.tag) in _BREAK_TAGS else inner)
+        name = _local(child.tag)
+        if name in _BREAK_TAGS:
+            parts.append(f" {inner} ")
+        else:
+            parts.append(_script(name, inner))
         parts.append(child.tail or "")
     return "".join(parts)
+
+
+def _script(name: str, inner: str) -> str:
+    """#53: a superscript or subscript keeps its mark, as text_marked writes it.
+
+    Joined bare, "41" + sup "1" (41 %, footnote 1) read "411" and "O" + sub "5" + "2H"
+    read "O52H" (1,751 places in 317 of 3,872 local labels). The marks are the ones
+    odd-markup uses: ^{...} superscript, _{...} subscript. An empty one adds nothing.
+    """
+
+    if name not in ("sup", "sub") or not inner.strip():
+        return inner
+    return f"{'^' if name == 'sup' else '_'}{{{inner.strip()}}}"
 
 
 def _units_and_media(
@@ -295,7 +312,7 @@ def _cell_text(cell: ElementTree.Element, notes: dict[str, str]) -> str:
             elif name in _BREAK_TAGS:
                 parts.append(f" {walk(child)} ")
             else:
-                parts.append(walk(child))
+                parts.append(_script(name, walk(child)))
             parts.append(child.tail or "")
         return "".join(parts)
 
@@ -533,6 +550,11 @@ def check_quotes(raw_xml: bytes, quotes: Sequence[str]) -> list[dict[str, object
     return items
 
 
+SCRIPT_NOTE = (
+    "[marks written by ODD in the label text below: ^{x} = x is superscript "
+    "(often a footnote mark, not part of the number: 41^{1} is 41 with footnote 1), "
+    "_{x} = x is subscript (H_{2}O)]"
+)
 BODY_HEADING = "## Original label text, inserted by ODD (every section; only the order changes)"
 END_PREFIX = "## END OF LABEL"
 
@@ -656,6 +678,8 @@ def compose_answer(
         "",
         f"## {TOP_BLOCK_HEADING}",
         *top,
+        "",
+        SCRIPT_NOTE,
         "",
         BODY_HEADING,
     ]
