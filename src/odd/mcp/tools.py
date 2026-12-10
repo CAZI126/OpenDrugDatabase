@@ -111,7 +111,7 @@ def _highlights_by_locator(raw: RawDocument) -> dict[str, list[str]]:
     names = footnote_ids(root)
     found: dict[str, list[str]] = {}
     for element, locator in locators.items():
-        if not isinstance(element.tag, str) or not element.tag.endswith("section"):
+        if not isinstance(element.tag, str) or element.tag.rsplit("}", 1)[-1] != "section":
             continue
         texts = [
             str(item["text"])

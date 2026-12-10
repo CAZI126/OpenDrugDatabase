@@ -15,6 +15,10 @@ import re
 from pathlib import Path
 from xml.etree import ElementTree
 
+import pytest
+
+import odd.mcp.tools as tools_module
+from odd.errors import ProvenanceValidationFailure
 from odd.mcp.server import TOOL_DEFINITIONS
 from tests.core.test_core_pipeline import ELIQUIS_SET_ID
 from tests.repro.test_gold_v2_weaknesses import V29_XML, _tools
@@ -114,3 +118,48 @@ def test_the_result_says_what_was_and_was_not_searched(tmp_path: Path) -> None:
     assert any("image" in part for part in result["not_searched"])
     definition = next(t for t in TOOL_DEFINITIONS if t.name == "odd_find_in_document")
     assert "Highlights are not searched" not in (definition.description or "")
+
+
+# Added after an independent review of PR #23 (2026-12-10): the fixture's 9
+# excerpts all sit in top-level sections, so the tests above could not tell a
+# section that counts its own excerpts from one that also counts its children's.
+_CHILD_TITLE = b"1.3 Treatment of Deep Vein Thrombosis"
+_PROBE = "Zzquuxprobe"
+
+
+def _with_child_excerpt() -> bytes:
+    xml = V29_XML.read_bytes()
+    assert xml.count(_CHILD_TITLE) == 1
+    at = xml.index(b"</title>", xml.index(_CHILD_TITLE)) + len(b"</title>")
+    excerpt = (
+        b"<excerpt><highlight><text><paragraph>"
+        + _PROBE.encode()
+        + b" appears only in this nested excerpt.</paragraph></text></highlight></excerpt>"
+    )
+    return xml[:at] + excerpt + xml[at:]
+
+
+def test_a_nested_section_owns_its_excerpt_and_its_parent_does_not(
+    tmp_path: Path,
+) -> None:
+    xml = _with_child_excerpt()
+    surface = _tools(tmp_path, xml)
+    result = surface.find_in_document(ELIQUIS_SET_ID, [_PROBE])
+    listed = [s for s in result["sections"] if s["highlights_hits"][_PROBE]]
+    assert len(listed) == 1, "exactly one section owns the excerpt"
+    assert listed[0]["highlights_hits"][_PROBE] == 1
+    assert listed[0]["section_title"].startswith("1.3"), listed[0]["section_title"]
+    assert listed[0]["depth"] >= 1, "the owner is the nested section, not its parent"
+    assert sum(s["highlights_hits"][_PROBE] for s in result["sections"]) == 1
+    assert sum(s["hits"][_PROBE] for s in result["sections"]) == 0
+
+
+def test_highlights_are_read_only_from_bytes_that_match_the_recorded_digest(
+    tmp_path: Path,
+) -> None:
+    surface = _tools(tmp_path, V29_XML.read_bytes())
+    raw = surface._resolve(ELIQUIS_SET_ID, None).raw
+    label = Path(raw.label_path)
+    label.write_bytes(label.read_bytes() + b"\n")  # one changed byte after storing
+    with pytest.raises(ProvenanceValidationFailure):
+        tools_module._highlights_by_locator(raw)
