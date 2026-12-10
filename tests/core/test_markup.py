@@ -49,7 +49,8 @@ def test_cell_text_keeps_a_space_at_block_boundaries() -> None:
 
 
 # odd-tracker #46: a footnote taken out of the text must not glue the characters
-# on its two sides into a new number (pinned as strict xfail in 1377efe, then fixed).
+# on its two sides into a new number. The first three were pinned as strict xfail in
+# 1377efe, then fixed; the footnoteRef test came with the fix (main read 15 there too).
 _NOTE_BETWEEN = f"<td {NS}>1<footnote>note</footnote>5</td>"
 
 
