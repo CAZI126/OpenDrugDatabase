@@ -2,8 +2,6 @@
 
 from xml.etree import ElementTree
 
-import pytest
-
 from odd.core.tables import footnote_ids, section_tables
 
 SPL = """<document xmlns="urn:hl7-org:v3"><component><structuredBody><component><section>
@@ -55,7 +53,6 @@ _GLUED = """<document xmlns="urn:hl7-org:v3"><component><structuredBody><compone
 </tbody></table></text></section></component></structuredBody></component></document>"""
 
 
-@pytest.mark.xfail(strict=True, reason="#46: the cell reads 15 once its footnote is lifted out")
 def test_cell_text_does_not_join_across_a_lifted_footnote() -> None:
     root = ElementTree.fromstring(_GLUED)
     parents = {child: parent for parent in root.iter() for child in parent}
