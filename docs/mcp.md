@@ -261,9 +261,12 @@ occurs in two chapters names both. `quotes` that is not a list of text, or the o
 argument, returns the error `BAD_QUOTES`. The result carries `schema_version`
 `odd-answer/2.1.0` and `quotes`, the number of quotes listed.
 
-Since `odd-answer/2.1.0` (odd-tracker #53), a superscript is written `^{x}` and a subscript
-`_{x}` in the label text of the answer, as `text_marked` writes them, and a note above the body
-says so. Joined bare, a footnote mark stuck to the number before it: omeprazole's "41 %, footnote
+Since `odd-answer/2.1.0` (odd-tracker #53), a `<sup>` element is written `^{x}` and a `<sub>`
+element `_{x}` in the label text of the answer (the same marks as `text_marked`), and a note
+above the body says so. Only `<sup>`/`<sub>` are marked: a superscript written as
+`<content styleCode="superscript">` is not, in the answer or in `text_marked`. Inside the marks
+the answer keeps its own rules (a line break is a space, a footnote is its text), so the
+contents can differ from `text_marked`. Joined bare, a footnote mark stuck to the number before it: omeprazole's "41 %, footnote
 1" (`41<sup>1</sup>`) read `411`. The marks are part of each unit, so a quote that contains a
 superscript must contain its mark too. Characters `^ _ { }` that the label itself contains are
 not escaped here (unlike `text_marked`).
