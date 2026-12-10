@@ -589,7 +589,7 @@ def test_the_rebuilt_block_sits_right_after_its_table_in_order() -> None:
         (
             "<table><tr><td><paragraph>1.73 m<sup>2</sup></paragraph>"
             "<paragraph>61 to 90 mL/min</paragraph></td></tr></table>",
-            "1.73 m2 61 to 90 mL/min",
+            "1.73 m^{2} 61 to 90 mL/min",
         ),
         ("<table><tr><td>15<footnote>For x</footnote></td></tr></table>", "15 For x"),
         ("<list><item>6-7<br/>3 to 4 days</item></list>", "6-7 3 to 4 days"),
@@ -614,7 +614,6 @@ _OMEPRAZOLE_LIKE = (
 )
 
 
-@pytest.mark.xfail(strict=True, reason="#53: not fixed yet")
 @pytest.mark.parametrize(
     ("inner", "unit"),
     [
@@ -634,7 +633,6 @@ def test_a_superscript_or_subscript_is_marked_in_the_answer(inner: str, unit: st
     assert "411" not in answer.text and "82.71,2" not in answer.text
 
 
-@pytest.mark.xfail(strict=True, reason="#53: not fixed yet")
 def test_the_rebuilt_row_marks_a_superscript_as_its_cell_line_does() -> None:
     answer = compose_answer(_label(_section("34092-7", "CLINICAL STUDIES", _OMEPRAZOLE_LIKE)))
     lines = answer.text.splitlines()
@@ -642,7 +640,6 @@ def test_the_rebuilt_row_marks_a_superscript_as_its_cell_line_does() -> None:
     assert "Week 8 | 82.7^{1,2} | 48.1" in lines
 
 
-@pytest.mark.xfail(strict=True, reason="#53: not fixed yet")
 def test_the_answer_says_what_the_marks_mean() -> None:
     head = compose_answer(SMALL).text.split(BODY_HEADING, 1)[0]
     assert "^{" in head and "_{" in head

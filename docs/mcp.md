@@ -252,7 +252,14 @@ whole unit, then.
 Each quote is listed with every section where it stands as whole sentences, so a sentence that
 occurs in two chapters names both. `quotes` that is not a list of text, or the old `summary`
 argument, returns the error `BAD_QUOTES`. The result carries `schema_version`
-`odd-answer/2.0.0` and `quotes`, the number of quotes listed.
+`odd-answer/2.1.0` and `quotes`, the number of quotes listed.
+
+Since `odd-answer/2.1.0` (odd-tracker #53), a superscript is written `^{x}` and a subscript
+`_{x}` in the label text of the answer, as `text_marked` writes them, and a note above the body
+says so. Joined bare, a footnote mark stuck to the number before it: omeprazole's "41 %, footnote
+1" (`41<sup>1</sup>`) read `411`. The marks are part of each unit, so a quote that contains a
+superscript must contain its mark too. Characters `^ _ { }` that the label itself contains are
+not escaped here (unlike `text_marked`).
 
 A missing unit, or a whole tool result larger than `max_chars` (the full JSON, not only the text),
 returns the error `ANSWER_INCOMPLETE` instead of a cut or partial answer. Pass your own input
