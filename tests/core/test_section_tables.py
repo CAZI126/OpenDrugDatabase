@@ -45,3 +45,18 @@ def test_footnotes_are_lifted_out_and_placed() -> None:
         {"id": "fn:2", "text": "after each 4 hours",
          "text_marked": "after each 4 hours", "row": 3, "col": 1, "where": "cell"},
     ]
+
+
+_GLUED = """<document xmlns="urn:hl7-org:v3"><component><structuredBody><component><section>
+<title>14 Clinical Studies</title><text><table><tbody>
+<tr><td>1<footnote ID="fnX">p &lt; 0.01</footnote>5</td><td>41</td></tr>
+</tbody></table></text></section></component></structuredBody></component></document>"""
+
+
+def test_cell_text_does_not_join_across_a_lifted_footnote() -> None:
+    root = ElementTree.fromstring(_GLUED)
+    parents = {child: parent for parent in root.iter() for child in parent}
+    section = next(e for e in root.iter() if e.tag.endswith("}section"))
+    (table,) = section_tables(section, parents=parents, names=footnote_ids(root))
+    assert table["rows"][0]["cells"][0]["text"] == "1 5"
+    assert table["rows"][0]["cells"][0]["footnote_ids"] == ["fnX"]

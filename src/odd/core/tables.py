@@ -30,7 +30,7 @@ __all__ = [
     "section_tables",
 ]
 
-TABLES_SCHEMA_VERSION = "odd-section-tables/1.2.0"
+TABLES_SCHEMA_VERSION = "odd-section-tables/1.3.0"
 
 _WS = re.compile(r"\s+")
 _PARTS = ("thead", "tbody", "tfoot")

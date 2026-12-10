@@ -138,7 +138,7 @@ def _unit_text(element: ElementTree.Element) -> str:
     "1.73 m2" + "61 to 90 mL/min" into "...m261 to 90" (224 of 3,872 local labels).
     Line breaks and paragraph boundaries are separated as the evidence slice
     (core/markup.py plain_text) separates them. Footnotes and footnote references are
-    not handled the same way there; that difference is #46.
+    separated there too since tables 1.3.0 (#46).
     """
 
     parts = [element.text or ""]

@@ -46,3 +46,31 @@ def test_footnotes_inside_and_outside_tables() -> None:
 def test_cell_text_keeps_a_space_at_block_boundaries() -> None:
     cell = ElementTree.fromstring(f"<td {NS}>Any dose<br/>N=8755</td>")
     assert plain_text(cell, drop_footnotes=True) == "Any dose N=8755"
+
+
+# odd-tracker #46: a footnote taken out of the text must not glue the characters
+# on its two sides into a new number. The first three were pinned as strict xfail in
+# 1377efe, then fixed; the footnoteRef test came with the fix (main read 15 there too).
+_NOTE_BETWEEN = f"<td {NS}>1<footnote>note</footnote>5</td>"
+
+
+def test_dropped_footnote_leaves_a_space() -> None:
+    cell = ElementTree.fromstring(_NOTE_BETWEEN)
+    assert plain_text(cell, drop_footnotes=True) == "1 5"
+
+
+def test_kept_footnote_is_set_apart_by_spaces() -> None:
+    cell = ElementTree.fromstring(_NOTE_BETWEEN)
+    assert plain_text(cell, drop_footnotes=False) == "1 note 5"
+
+
+def test_dropped_footnote_does_not_make_a_new_dose() -> None:
+    paragraph = ElementTree.fromstring(
+        f"<paragraph {NS}>Take 1<footnote>see 2.1</footnote>5 mg</paragraph>"
+    )
+    assert plain_text(paragraph, drop_footnotes=True) == "Take 1 5 mg"
+
+
+def test_footnote_reference_leaves_a_space() -> None:
+    cell = ElementTree.fromstring(f'<td {NS}>1<footnoteRef IDREF="a"/>5</td>')
+    assert plain_text(cell, drop_footnotes=True) == "1 5"

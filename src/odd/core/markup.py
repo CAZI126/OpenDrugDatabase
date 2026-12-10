@@ -49,7 +49,11 @@ def plain_text(
     """§2: characters in order, a space around block elements, whitespace collapsed.
 
     ``drop_tables`` leaves out every inner ``<table>`` (its content belongs to that
-    table), keeping it as a block boundary.
+    table), keeping it as a block boundary. A ``<footnote>`` is a boundary too,
+    whether it is dropped or kept, and so is a ``<footnoteRef>``, so the characters
+    on their two sides never join: ``1<footnote>note</footnote>5`` reads "1 5"
+    (dropped) or "1 note 5" (kept), not "15" or "1note5" (odd-tracker #46;
+    compose_answer has treated both the same way since #45).
     """
 
     pieces: list[str] = []
@@ -61,8 +65,10 @@ def plain_text(
             name = _local(child.tag)
             if drop_tables and name == "table":
                 pieces.append(" ")
-            elif not (drop_footnotes and name == "footnote"):
-                boundary = name in _BOUNDARY
+            elif drop_footnotes and name == "footnote":
+                pieces.append(" ")
+            else:
+                boundary = name in _BOUNDARY or name in ("footnote", "footnoteRef")
                 if boundary:
                     pieces.append(" ")
                 walk(child)
