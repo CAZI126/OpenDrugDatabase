@@ -742,6 +742,13 @@ class CorePipeline:
             version = str((source.get("document_version") or {}).get("value"))
             context: tuple[tuple[str, ...], ...]
             fda = _fda_rebuild_request(payload, is_index)
+            if is_index and fda:
+                # A bundle re-measures the archive in its row checks; an index has
+                # none, so measure the bytes here rather than trust the manifest.
+                named = self._resolve_inside_root(str(fda["archive_raw_path"]))
+                stated = (payload.get("regulatory_index") or {}).get("archive_sha256")
+                if sha256_file(named) != stated:
+                    raise ValueError("the FDA archive's bytes differ from the index's digest")
             if is_index:
                 rebuilt = type(self).extract(
                     self, set_id, version, index_only=True, offline=True, write=False, **fda
@@ -952,7 +959,7 @@ class CorePipeline:
             if relative_to_root(snapshot.archive_path, self.data_root) == raw_path:
                 return snapshot
         raise ProvenanceValidationFailure(
-            "unverifiable_source: the FDA archive this slice names is not preserved here",
+            "unverifiable_source: the FDA archive this evidence names is not preserved here",
             details={"archive_raw_path": raw_path},
         )
 

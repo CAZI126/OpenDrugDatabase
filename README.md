@@ -361,11 +361,15 @@ CI runs these checks independently on Python 3.12 and never contacts DailyMed.
   `regulatory_index`) is rebuilt from the one archive it names, for the
   applications it lists, and compared whole. A bundle does not record what was
   asked of the FDA archive, so that request is read back from the FDA half itself.
-  Two forgeries therefore still verify: an FDA half emptied completely (it reads
-  as "FDA was not asked for"), and a whole application's source removed (it reads
-  as a request for fewer applications). Whether to record the request is an open
-  decision. An index written before the index recorded its archive path
-  (`archive_raw_path`) no longer verifies; rebuild it.
+  An index has no row checks, so the archive's bytes are measured against the
+  index's digest too. Two forgeries still verify: an FDA half emptied completely
+  (it reads as "FDA was not asked for"), and a whole application removed (for a
+  bundle its source, for an index its number and its row counts; it reads as a
+  request for fewer applications, and can hide a `NOT_FOUND` or `MULTIPLE`
+  result). Whether to record the request is an open decision. An index with an
+  FDA half no longer verifies if it was written before the index recorded its
+  archive path (`archive_raw_path`), or if the archive it names is no longer
+  preserved; rebuild it.
 - Highlights excerpts (`section/excerpt`) are returned in a section's
   `highlights`, outside its `text` and its hash. Other content outside `<text>`
   (figure captions in `observationMedia`, `subject`) is still not returned; see
