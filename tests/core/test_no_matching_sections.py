@@ -35,7 +35,6 @@ def run(tmp_path: Path, *extra: str) -> tuple[int, dict]:
     return code, json.loads(out.getvalue())
 
 
-@pytest.mark.xfail(strict=True, reason="audit K3: no match is reported as extracted, exit 0")
 @pytest.mark.parametrize(
     "extra",
     [

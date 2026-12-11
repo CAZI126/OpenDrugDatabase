@@ -27,6 +27,17 @@ from odd.provenance.canonical import canonical_json_bytes
 _UNRESOLVED_EXIT = 2
 
 
+def _no_section_matched(arguments: argparse.Namespace, payload: dict[str, Any]) -> bool:
+    """True when a section filter was given and no section was returned."""
+
+    if getattr(arguments, "index_only", False):
+        return False
+    if not (arguments.section_code or arguments.section_name):
+        return False
+    block = payload.get("completeness") if arguments.slice_only else payload.get("extraction")
+    return isinstance(block, dict) and block.get("returned_section_count") == 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="odd",
@@ -327,14 +338,17 @@ def _dispatch(
             application_numbers=tuple(arguments.application_number),
             include_subsections=arguments.include_subsections,
         )
+        # A filter that matched nothing still writes its bundle, which says so;
+        # the command must not call that a success either (#54 K3).
+        unmatched = _no_section_matched(arguments, evidence.payload)
         return (
             {
                 "evidence": evidence.payload,
                 "evidence_path": str(evidence.path),
                 "evidence_status": evidence.status,
-                "status": "extracted",
+                "status": "no_matching_sections" if unmatched else "extracted",
             },
-            0,
+            1 if unmatched else 0,
         )
 
     if arguments.command == "batch":
