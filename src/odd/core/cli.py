@@ -189,6 +189,14 @@ def _add_selective_options(parser: argparse.ArgumentParser) -> None:
         ),
     )
     parser.add_argument(
+        "--include-subsections",
+        action="store_true",
+        help=(
+            "with --slice only: also return every subsection of each named section, "
+            "in document order, each marked with the named section it came with"
+        ),
+    )
+    parser.add_argument(
         "--application-number",
         action="append",
         default=[],
@@ -243,6 +251,10 @@ def main(argv: Sequence[str] | None = None, stream: TextIO | None = None) -> int
     if getattr(arguments, "unii", None) is not None and getattr(arguments, "index_only", False):
         # --index-only skips verification, so a UNII check would be silently dropped.
         parser.error("--unii needs verification and cannot be combined with --index-only")
+    if getattr(arguments, "include_subsections", False) and not getattr(
+        arguments, "slice_only", False
+    ):
+        parser.error("--include-subsections applies to --slice only")
     pipeline = CorePipeline(data_root=arguments.data_dir)
     try:
         payload, code = _dispatch(pipeline, arguments)
@@ -312,6 +324,7 @@ def _dispatch(
             index_only=arguments.index_only,
             slice_only=arguments.slice_only,
             application_numbers=tuple(arguments.application_number),
+            include_subsections=arguments.include_subsections,
         )
         return (
             {
@@ -378,6 +391,7 @@ def _dispatch(
         slice_only=arguments.slice_only,
         application_numbers=tuple(arguments.application_number),
         expected_unii=arguments.unii,
+        include_subsections=arguments.include_subsections,
     )
     if run["status"] in {"ambiguous", "unknown"}:
         return run, _UNRESOLVED_EXIT

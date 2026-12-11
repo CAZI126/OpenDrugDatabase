@@ -22,8 +22,6 @@ from odd.core.selective import slice_fingerprint
 from odd.provenance.hashing import sha256_bytes
 from tests.core.test_core_pipeline import ELIQUIS_SET_ID, ELIQUIS_VERSION, ELIQUIS_XML, pipeline
 
-PENDING = pytest.mark.xfail(strict=True, reason="#5: include_subsections is not built yet")
-
 INDICATIONS = "34067-9"
 SPECIFIC_POPULATIONS = "43684-0"
 _NESTED_AFTER = "<text><paragraph>The source hierarchy remains explicit.</paragraph></text>"
@@ -82,7 +80,6 @@ def _locator_of(core: Any, code: str) -> str:
 # Off: nothing changes.
 
 
-@PENDING
 def test_off_is_byte_identical_to_not_asking(tmp_path: Path) -> None:
     core = _core(tmp_path)
     plain = _slice(core, section_codes=(INDICATIONS,))
@@ -107,7 +104,6 @@ def test_off_keeps_the_fingerprint_slices_have_always_had(tmp_path: Path) -> Non
 # On: the named sections and all their descendants, nothing else.
 
 
-@PENDING
 def test_on_returns_the_parent_and_its_child(tmp_path: Path) -> None:
     core = _core(tmp_path)
     parent = _locator_of(core, INDICATIONS)
@@ -117,7 +113,6 @@ def test_on_returns_the_parent_and_its_child(tmp_path: Path) -> None:
     assert payload["request"]["include_subsections"] is True
 
 
-@PENDING
 def test_on_returns_every_child_of_a_parent_with_many(tmp_path: Path) -> None:
     core = _core(tmp_path)
     parent = _locator_of(core, SPECIFIC_POPULATIONS)
@@ -126,7 +121,6 @@ def test_on_returns_every_child_of_a_parent_with_many(tmp_path: Path) -> None:
     assert len(_returned(payload)) == 7
 
 
-@PENDING
 def test_on_reaches_every_level_below(tmp_path: Path) -> None:
     core = _core(tmp_path, _nested_xml())
     parent = _locator_of(core, INDICATIONS)
@@ -135,7 +129,6 @@ def test_on_reaches_every_level_below(tmp_path: Path) -> None:
     assert len(_returned(payload)) == 3
 
 
-@PENDING
 def test_each_descendant_says_which_named_section_it_came_with(tmp_path: Path) -> None:
     core = _core(tmp_path, _nested_xml())
     parent = _locator_of(core, INDICATIONS)
@@ -145,7 +138,6 @@ def test_each_descendant_says_which_named_section_it_came_with(tmp_path: Path) -
     assert [item["returned_as_descendant_of"] for item in rest] == [parent, parent]
 
 
-@PENDING
 def test_a_named_child_is_not_marked_and_is_returned_once(tmp_path: Path) -> None:
     core = _core(tmp_path, _nested_xml())
     parent = _locator_of(core, INDICATIONS)
@@ -168,7 +160,6 @@ def test_a_named_child_is_not_marked_and_is_returned_once(tmp_path: Path) -> Non
     assert marks[returned[2]] == child
 
 
-@PENDING
 def test_a_descendant_reads_the_same_as_when_named_directly(tmp_path: Path) -> None:
     core = _core(tmp_path)
     payload = _slice(core, section_codes=(SPECIFIC_POPULATIONS,), include_subsections=True)
@@ -181,7 +172,6 @@ def test_a_descendant_reads_the_same_as_when_named_directly(tmp_path: Path) -> N
         assert expected == direct[0]
 
 
-@PENDING
 def test_on_and_off_are_kept_as_different_slices(tmp_path: Path) -> None:
     core = _core(tmp_path)
     off = _slice(core, section_codes=(INDICATIONS,))
@@ -192,24 +182,19 @@ def test_on_and_off_are_kept_as_different_slices(tmp_path: Path) -> None:
 def test_a_section_with_no_children_comes_back_alone(tmp_path: Path) -> None:
     core = _core(tmp_path)
     options: dict[str, Any] = {"section_codes": ("34068-7",)}
-    try:
-        payload = _slice(core, include_subsections=True, **options)
-    except TypeError:
-        pytest.xfail("#5: include_subsections is not built yet")
+    payload = _slice(core, include_subsections=True, **options)
     assert _returned(payload) == [_locator_of(core, "34068-7")]
 
 
 # Verification.
 
 
-@PENDING
 def test_a_slice_with_subsections_verifies(tmp_path: Path) -> None:
     core = _core(tmp_path, _nested_xml())
     payload = _slice(core, section_codes=(INDICATIONS,), include_subsections=True)
     assert core.verify(payload).ok is True
 
 
-@PENDING
 def test_a_dropped_descendant_fails(tmp_path: Path) -> None:
     core = _core(tmp_path, _nested_xml())
     payload = _slice(core, section_codes=(INDICATIONS,), include_subsections=True)
@@ -217,7 +202,6 @@ def test_a_dropped_descendant_fails(tmp_path: Path) -> None:
     assert core.verify(payload).ok is False
 
 
-@PENDING
 def test_switching_the_request_off_after_the_fact_fails(tmp_path: Path) -> None:
     core = _core(tmp_path)
     payload = _slice(core, section_codes=(INDICATIONS,), include_subsections=True)
@@ -229,7 +213,6 @@ def test_switching_the_request_off_after_the_fact_fails(tmp_path: Path) -> None:
     assert core.verify(forged).ok is False
 
 
-@PENDING
 def test_an_edited_mark_fails(tmp_path: Path) -> None:
     core = _core(tmp_path)
     payload = _slice(core, section_codes=(INDICATIONS,), include_subsections=True)
@@ -240,7 +223,6 @@ def test_an_edited_mark_fails(tmp_path: Path) -> None:
 # Only slices take the switch.
 
 
-@PENDING
 @pytest.mark.parametrize("kind", ["index_only", "whole"])
 def test_only_a_slice_takes_the_switch(tmp_path: Path, kind: str) -> None:
     core = _core(tmp_path)
@@ -254,3 +236,20 @@ def test_only_a_slice_takes_the_switch(tmp_path: Path, kind: str) -> None:
             include_subsections=True,
             **options,
         )
+
+
+def test_the_cli_refuses_the_switch_without_a_slice(tmp_path: Path) -> None:
+    from odd.core.cli import main
+
+    with pytest.raises(SystemExit) as stopped:
+        main(
+            [
+                "extract",
+                "--set-id",
+                ELIQUIS_SET_ID,
+                "--data-dir",
+                str(tmp_path),
+                "--include-subsections",
+            ]
+        )
+    assert stopped.value.code == 2

@@ -45,6 +45,12 @@ kind this ODD does not write fails. A slice written by an older ODD version is
 reported `unverifiable_version`; rebuild it to verify it. A slice that asked for
 FDA rows when no archive was preserved names no archive and never verifies.
 
+A slice returns only the sections named, never their subsections, unless
+`--include-subsections` (MCP: `include_subsections`) is given. Then each named
+section also brings all of its subsections, each marked with
+`returned_as_descendant_of`, and the switch is recorded in the slice's `request`
+so verification rebuilds the same slice.
+
 ODD does not select a drug, rank a manufacturer, adjudicate a medical claim, or
 guess a missing fact. What it has not confirmed it reports as `UNKNOWN`, and it
 never reports "not found" for a range it did not fully observe.

@@ -315,6 +315,7 @@ class OddTools:
         application_number: str | None = None,
         source_version: str | None = None,
         section_locators: list[str] | None = None,
+        include_subsections: bool = False,
     ) -> dict[str, Any]:
         """Return exactly the sections that were named, matched exactly.
 
@@ -322,7 +323,9 @@ class OddTools:
         the index reported for it. The position is the identifier every section
         has: a real label can carry sections with no code at all, and more than
         one of them, so a code cannot always name one passage. Either way the
-        match is exact -- no widening to parents, siblings or subsections.
+        match is exact -- no widening to parents, siblings or subsections, unless
+        ``include_subsections`` asks for every subsection of each named section
+        (#5). Each one returned that way says which named section it came with.
         """
 
         codes = tuple(
@@ -346,6 +349,7 @@ class OddTools:
             section_locators=locators,
             application_numbers=wanted_applications,
             include_drugsfda=bool(wanted_applications),
+            include_subsections=include_subsections,
         ).payload
 
         returned = payload["label_evidence"]
@@ -361,6 +365,7 @@ class OddTools:
             if (item["section_code"] or "").casefold() not in wanted_codes
             and item["section_code"] not in wanted_codes
             and item["evidence"]["xml_locator"] not in wanted_locators
+            and "returned_as_descendant_of" not in item
         }
         # "UNKNOWN" is how the index shows a section that states no code; it is
         # not a code. Asked for as one, it matches nothing -- so say where those
@@ -379,6 +384,7 @@ class OddTools:
         return {
             "status": "ok",
             **codeless_hint,
+            **({"include_subsections": True} if include_subsections else {}),
             "markup_version": payload.get("markup_version"),
             "document": self._document_block(stored),
             "requested_section_codes": payload["request"]["requested_section_codes"],
@@ -411,6 +417,11 @@ class OddTools:
                     "text_flattens_tables": bool(item.get("tables")),
                     "highlights": item.get("highlights", []),
                     "evidence": item["evidence"],
+                    **(
+                        {"returned_as_descendant_of": item["returned_as_descendant_of"]}
+                        if "returned_as_descendant_of" in item
+                        else {}
+                    ),
                 }
                 for item in returned
             ],

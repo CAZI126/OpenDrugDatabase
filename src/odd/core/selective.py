@@ -244,8 +244,15 @@ def build_slice_payload(
     regulatory_sources: list[dict[str, Any]] | None = None,
     regulatory_archive: dict[str, str] | None = None,
     section_payload: Any,
+    include_subsections: bool = False,
 ) -> dict[str, Any]:
-    """Return exactly the passages and FDA rows that were named, and nothing else."""
+    """Return exactly the passages and FDA rows that were named, and nothing else.
+
+    With ``include_subsections`` on (it is off unless asked for), each named
+    section also brings all of its descendants, and each descendant that was not
+    itself named records the nearest named section it came with. Off, the slice
+    is exactly what it has always been, byte for byte.
+    """
 
     identity = raw.identity
     raw_path = relative_to_root(raw.label_path, data_root)
@@ -255,6 +262,12 @@ def build_slice_payload(
     by_locator = select_exact_locators(normalized.sections, requested_section_locators)
     chosen = {id(section) for section in (*by_code, *by_locator)}
     selected = tuple(section for section in normalized.sections if id(section) in chosen)
+    descended = _descendants_of(normalized.sections, selected) if include_subsections else {}
+    if descended:
+        widened = {section.section_id for section in selected} | set(descended)
+        selected = tuple(
+            section for section in normalized.sections if section.section_id in widened
+        )
     present_codes = {
         (section.source_section_code or "").casefold() for section in normalized.sections
     }
@@ -282,6 +295,7 @@ def build_slice_payload(
                 {value.strip() for value in requested_application_numbers if value.strip()}
             ),
             "include_drugsfda": include_drugsfda,
+            **({"include_subsections": True} if include_subsections else {}),
         },
         "label_source": {
             "publisher": "National Library of Medicine",
@@ -302,12 +316,16 @@ def build_slice_payload(
             "raw_path": raw_path,
             "raw_metadata_path": relative_to_root(raw.metadata_path, data_root),
         },
-        "label_evidence": _with_tables(
-            [
-                section_payload(section, raw_path=raw_path, raw_sha256=identity.raw_sha256)
-                for section in selected
-            ],
-            raw,
+        "label_evidence": _with_descent_marks(
+            _with_tables(
+                [
+                    section_payload(section, raw_path=raw_path, raw_sha256=identity.raw_sha256)
+                    for section in selected
+                ],
+                raw,
+            ),
+            selected,
+            descended,
         ),
         "tables_schema_version": TABLES_SCHEMA_VERSION,
         "markup_version": MARKUP_VERSION,
@@ -341,6 +359,45 @@ def build_slice_payload(
             },
         },
     }
+
+
+def _descendants_of(
+    sections: tuple[SourceSection, ...], named: tuple[SourceSection, ...]
+) -> dict[str, str]:
+    """Every section below a named one that was not itself named.
+
+    Maps each such section's id to the locator of the nearest named section
+    above it, found by walking parent links upward.
+    """
+
+    by_id = {section.section_id: section for section in sections}
+    named_ids = {section.section_id for section in named}
+    found: dict[str, str] = {}
+    for section in sections:
+        if section.section_id in named_ids:
+            continue
+        parent = section.parent_section_id
+        seen: set[str] = set()
+        while parent is not None and parent in by_id and parent not in seen:
+            seen.add(parent)
+            if parent in named_ids:
+                found[section.section_id] = by_id[parent].source_locator
+                break
+            parent = by_id[parent].parent_section_id
+    return found
+
+
+def _with_descent_marks(
+    items: list[dict[str, Any]],
+    sections: tuple[SourceSection, ...],
+    descended: dict[str, str],
+) -> list[dict[str, Any]]:
+    """Say, on each section returned only as a descendant, which named section it came with."""
+
+    for item, section in zip(items, sections, strict=True):
+        if section.section_id in descended:
+            item["returned_as_descendant_of"] = descended[section.section_id]
+    return items
 
 
 def _with_tables(items: list[dict[str, Any]], raw: RawDocument) -> list[dict[str, Any]]:
@@ -404,9 +461,10 @@ def slice_fingerprint(payload: dict[str, Any]) -> str:
     so they belong in the name.
 
     A request that names no locator keeps the fingerprint it has always had, so
-    slice files already written stay reachable. Anything naming a locator is
-    fingerprinted over canonical JSON instead, which separates the fields
-    structurally rather than by a delimiter a value could itself contain. The
+    slice files already written stay reachable. Anything naming a locator, or
+    asking for subsections (#5), is fingerprinted over canonical JSON instead,
+    which separates the fields structurally rather than by a delimiter a value
+    could itself contain. The
     two forms cannot be confused: canonical JSON begins with a brace, and no
     section code does.
 
@@ -418,12 +476,14 @@ def slice_fingerprint(payload: dict[str, Any]) -> str:
     codes = request.get("requested_section_codes", [])
     locators = request.get("requested_section_locators", [])
     numbers = request.get("requested_application_numbers", [])
-    if not locators:
+    subsections = request.get("include_subsections") is True
+    if not locators and not subsections:
         material = f"{','.join(codes)}|{','.join(numbers)}".encode()
     else:
         material = canonical_json_bytes({
             "requested_application_numbers": list(numbers),
             "requested_section_codes": list(codes),
             "requested_section_locators": list(locators),
+            **({"include_subsections": True} if subsections else {}),
         })
     return sha256_bytes(material)[:12]
