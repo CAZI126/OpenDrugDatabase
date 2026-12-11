@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from odd.answer import AnswerIncomplete, compose_answer
+from odd.answer import TYPE_ORDER, AnswerIncomplete, compose_answer
 from odd.catalog import (
     CATALOG_CANDIDATE_FIELDS,
     CATALOG_FRESHNESS_NOT_CHECKED,
@@ -651,6 +651,15 @@ class OddTools:
     ) -> dict[str, Any]:
         """#40: the whole preserved label, assembled and checked by ODD."""
 
+        if question_type and question_type not in TYPE_ORDER:
+            # A misspelt type would quietly give label order as if it were honoured
+            # (audit D12), so it is refused and the known types are named.
+            raise ToolError(
+                "BAD_ARGUMENT",
+                "question_type must be one of " + ", ".join(TYPE_ORDER),
+                argument="question_type",
+                received=question_type,
+            )
         stored = self._resolve(set_id, source_version)
         raw = stored.raw
         header = (

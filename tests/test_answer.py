@@ -645,7 +645,6 @@ def test_the_answer_says_what_the_marks_mean() -> None:
     assert "^{" in head and "_{" in head
 
 
-@pytest.mark.xfail(strict=True, reason="audit D12: an unknown question_type is ignored")
 def test_mcp_compose_answer_refuses_an_unknown_question_type(tmp_path: Path) -> None:
     """A misspelt type would otherwise return label order as if it had been honoured."""
 
