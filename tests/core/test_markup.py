@@ -2,8 +2,6 @@
 
 from xml.etree import ElementTree
 
-import pytest
-
 from odd.core.markup import MARKUP_VERSION, plain_text, render_marked
 from odd.core.tables import TABLES_SCHEMA_VERSION, footnote_ids, section_layout
 from odd.parsers.spl.parser import parse_document_root
@@ -84,7 +82,6 @@ def test_footnote_reference_leaves_a_space() -> None:
 # A <footnoteRef/> left no trace in text_marked, so "1<footnoteRef/>5" read "15"
 # there while the cell text already reads "1 5" (#46). docs/mcp.md tells readers
 # to take numbers next to a footnote from text_marked, so it must keep the mark.
-@pytest.mark.xfail(strict=True, reason="audit D1: a footnote reference vanishes")
 def test_a_footnote_reference_is_marked_where_it_sits() -> None:
     assert _marked('Take 1<footnoteRef IDREF="f1"/>5 mg') == "Take 1[footnote: f1]5 mg"
     assert _marked('125<footnoteRef IDREF="f1"/>', in_table=True) == "125[footnote: f1]"
@@ -106,7 +103,6 @@ def _layout(body: str) -> dict:
     return section_layout(section, parents=parents, names=footnote_ids(root))
 
 
-@pytest.mark.xfail(strict=True, reason="audit D1: a cell's footnote reference is not listed")
 def test_a_cell_lists_the_footnotes_it_refers_to() -> None:
     layout = _layout(
         "<table><tbody><tr><td>1<footnoteRef IDREF=\"f1\"/>5</td><td>2</td></tr></tbody>"
@@ -119,7 +115,6 @@ def test_a_cell_lists_the_footnotes_it_refers_to() -> None:
     assert second["footnote_refs"] == []
 
 
-@pytest.mark.xfail(strict=True, reason="audit D1: the versions must say the output changed")
 def test_the_versions_say_the_output_changed() -> None:
     assert MARKUP_VERSION == "odd-markup/1.2.0"
     assert TABLES_SCHEMA_VERSION == "odd-section-tables/1.4.0"

@@ -11,6 +11,7 @@ a small, unambiguous markup (odd-markup/1.0.0):
     "- " or "1. " at the start of a line: list item (indented 2 spaces per level)
     [table: N]  a table of this section (see the section's `tables`)
     [footnote: ID] / [footnote: ID: ...]  a footnote mark / an out-of-table footnote
+    [footnote: IDREF] / [footnote]  a footnote reference (odd-markup/1.2.0)
     [image: X]  an image (X = referencedObject)
 
 Source characters that the markup uses (\\ ^ _ { } [ ]) are escaped with a
@@ -26,7 +27,7 @@ from xml.etree import ElementTree
 
 __all__ = ["MARKUP_VERSION", "plain_text", "render_marked"]
 
-MARKUP_VERSION = "odd-markup/1.1.0"
+MARKUP_VERSION = "odd-markup/1.2.0"
 
 _BOUNDARY = {
     "br", "caption", "item", "list", "paragraph", "table",
@@ -143,6 +144,11 @@ def render_marked(
             if in_table(node):
                 return f"[footnote: {ident}]"
             return f"[footnote: {ident}: " + content(node, depth) + "]"
+        if name == "footnoteRef":
+            # A reference is a footnote mark as much as an in-table footnote is;
+            # dropping it joined "1" and "5" into "15" (audit D1).
+            target = (node.attrib.get("IDREF") or "").strip()
+            return f"[footnote: {target}]" if target else "[footnote]"
         if name == "renderMultiMedia":
             ref = node.attrib.get("referencedObject")
             return f"[image: {ref}]" if ref is not None else "[image]"

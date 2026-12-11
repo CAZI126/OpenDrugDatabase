@@ -30,7 +30,7 @@ __all__ = [
     "section_tables",
 ]
 
-TABLES_SCHEMA_VERSION = "odd-section-tables/1.3.0"
+TABLES_SCHEMA_VERSION = "odd-section-tables/1.4.0"
 
 _WS = re.compile(r"\s+")
 _PARTS = ("thead", "tbody", "tfoot")
@@ -163,6 +163,11 @@ def _one_table(
                 for e in cell.iter()
                 if _local(e.tag) == "footnote" and _owner(e, parents) is table
             ]
+            refs = [
+                (e.attrib.get("IDREF") or "").strip()
+                for e in cell.iter()
+                if _local(e.tag) == "footnoteRef" and _owner(e, parents) is table
+            ]
             for note in notes:
                 where[note] = (row_number, col_number)
             colspan, colspan_stated = _span(cell, "colspan")
@@ -173,6 +178,9 @@ def _one_table(
                 "colspan": colspan,
                 "rowspan": rowspan,
                 "footnote_ids": [names[note] for note in notes],
+                # The footnotes this cell points at with <footnoteRef IDREF=...>,
+                # in source order; "" for a reference that names nothing (D1).
+                "footnote_refs": refs,
             }
             stated = {
                 key: value
