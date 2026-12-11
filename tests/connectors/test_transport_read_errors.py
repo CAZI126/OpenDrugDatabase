@@ -66,7 +66,6 @@ def _get(transport: UrllibTransport) -> Any:
     return transport.get(URL, headers={}, timeout=1.0, max_bytes=1024)
 
 
-@pytest.mark.xfail(reason="#54 K13: the error body is read outside the mapping", strict=True)
 @pytest.mark.parametrize(
     "error", [ConnectionResetError("reset"), TimeoutError("slow"), IncompleteRead(b"")]
 )
@@ -79,7 +78,6 @@ def test_an_error_body_that_fails_to_read_is_a_network_failure(error: BaseExcept
     assert raised.value.details["status_code"] == 503
 
 
-@pytest.mark.xfail(reason="#54 K13: IncompleteRead is not an OSError", strict=True)
 def test_a_truncated_success_body_is_a_network_failure() -> None:
     with pytest.raises(NetworkFailure):
         _get(_transport(_Response(IncompleteRead(b"partial"))))

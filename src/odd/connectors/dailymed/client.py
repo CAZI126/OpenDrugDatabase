@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from email.utils import parsedate_to_datetime
-from http.client import HTTPMessage
+from http.client import HTTPException, HTTPMessage
 from io import BytesIO
 from pathlib import PurePosixPath
 from typing import IO, TYPE_CHECKING, Any, Protocol, cast
@@ -152,14 +152,23 @@ class UrllibTransport:
                     headers={key.lower(): value for key, value in response.headers.items()},
                 )
         except HTTPError as exc:
-            body = exc.read(max_bytes + 1)
+            # Reading the error body is still part of the request: a failure here
+            # must reach retry and the attempt record as a NetworkFailure too.
+            try:
+                body = exc.read(max_bytes + 1)
+            except (TimeoutError, OSError, HTTPException) as read_error:
+                raise NetworkFailure(
+                    f"DailyMed error response could not be read: {read_error!r}",
+                    details={"url": url, "status_code": int(exc.code)},
+                ) from read_error
             return HTTPResponse(
                 status_code=int(exc.code),
                 url=exc.geturl(),
                 body=body,
                 headers={key.lower(): value for key, value in exc.headers.items()},
             )
-        except (TimeoutError, URLError, OSError) as exc:
+        except (TimeoutError, URLError, OSError, HTTPException) as exc:
+            # HTTPException covers a truncated body (IncompleteRead), not an OSError.
             raise NetworkFailure(
                 f"DailyMed request failed: {exc}", details={"url": url}
             ) from exc
