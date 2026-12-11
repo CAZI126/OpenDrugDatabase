@@ -658,3 +658,10 @@ def test_mcp_compose_answer_refuses_an_unknown_question_type(tmp_path: Path) -> 
     # Absent and blank still mean "label order".
     assert tools.compose_answer(ELIQUIS_SET_ID)["status"] == "ok"
     assert tools.compose_answer(ELIQUIS_SET_ID, question_type="")["status"] == "ok"
+    assert tools.compose_answer(ELIQUIS_SET_ID, question_type="  ")["status"] == "ok"
+    assert tools.compose_answer(ELIQUIS_SET_ID, question_type=" preg_lact ")["status"] == "ok"
+    # A value that is not text is refused too, not used as a dictionary key.
+    for value in (["preg_lact"], 0):
+        with pytest.raises(ToolError) as wrong_type:
+            tools.compose_answer(ELIQUIS_SET_ID, question_type=value)  # type: ignore[arg-type]
+        assert wrong_type.value.as_dict()["error"]["code"] == "BAD_ARGUMENT"
