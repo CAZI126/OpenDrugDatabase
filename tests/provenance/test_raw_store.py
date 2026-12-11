@@ -192,3 +192,27 @@ def test_bytes_declaring_another_set_id_are_refused_before_writing(tmp_path: Pat
     with pytest.raises(ProvenanceValidationFailure, match="declares"):
         RawStore(tmp_path / "raw").store(replace(genuine, body=other), lookup, decision)
     assert not list((tmp_path / "raw").rglob("label.xml"))
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(
+            b'<?xml version="1.0" encoding="bogus"?><document/>',
+            marks=pytest.mark.xfail(strict=True, reason="K1 review: LookupError escapes"),
+        ),
+        b'<?xml version="1.0" encoding="UTF-16LE"?>\x00<\x00d\x00/\x00>\x00',
+    ],
+    ids=["unknown-encoding", "multibyte-without-bom"],
+)
+def test_bytes_the_parser_cannot_decode_are_still_preserved(tmp_path: Path, body: bytes) -> None:
+    # Found in review: these raise LookupError / ValueError from expat, not
+    # ODDError, and stopped storage instead of keeping the bytes as received.
+    client, _transport = connector()
+    lookup = client.lookup("apixaban")
+    from odd.connectors.dailymed.selection import select_apixaban_candidate
+
+    decision = select_apixaban_candidate(lookup)
+    unreadable = replace(client.download(decision.selected), body=body)
+    raw = RawStore(tmp_path / "raw").store(unreadable, lookup, decision)
+    assert raw.label_path.read_bytes() == body
