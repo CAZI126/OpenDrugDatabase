@@ -160,7 +160,6 @@ def test_download_identity_mismatch_is_rejected(tmp_path: Path) -> None:
 # #54 K1: the bytes must declare the identity they are filed under. A label
 # updated between search and download, or a wrong target behind an HTTP 200,
 # used to be stored permanently under the requested version.
-@pytest.mark.xfail(strict=True, reason="#54 K1: declared identity not checked before storing")
 def test_bytes_declaring_another_version_are_refused_before_writing(tmp_path: Path) -> None:
     v29 = (FIXTURE_DIRECTORY / "history" / "apixaban_eliquis_v29.xml").read_bytes()
     client, _transport = connector()
@@ -178,7 +177,6 @@ def test_bytes_declaring_another_version_are_refused_before_writing(tmp_path: Pa
     assert raw.identity.source_version == decision.selected.source_version
 
 
-@pytest.mark.xfail(strict=True, reason="#54 K1: declared identity not checked before storing")
 def test_bytes_declaring_another_set_id_are_refused_before_writing(tmp_path: Path) -> None:
     client, _transport = connector()
     lookup = client.lookup("apixaban")
