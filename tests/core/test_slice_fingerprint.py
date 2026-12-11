@@ -155,6 +155,10 @@ def test_asking_for_fda_rows_gets_a_different_fingerprint() -> None:
 def test_a_request_without_fda_rows_keeps_the_fingerprint_it_always_had() -> None:
     """Slice files already written without Drugs@FDA rows stay reachable."""
 
+    import hashlib
+
+    legacy = hashlib.sha256(f"{CODE}|".encode()).hexdigest()[:12]
+    assert slice_fingerprint(with_drugsfda(request(codes=[CODE]), False)) == legacy
     for codes, locators in (([CODE], []), ([], [A])):
         assert slice_fingerprint(
             with_drugsfda(request(codes=codes, locators=locators), False)
