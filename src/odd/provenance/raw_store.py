@@ -65,7 +65,9 @@ class RawStore:
         # step fails on them later and keeps them as evidence of that failure.
         try:
             declared: tuple[str, str] | None = declared_identity(download.body)
-        except ODDError:
+        except (ODDError, LookupError, ValueError):
+            # expat raises LookupError for an unknown declared encoding and
+            # ValueError for some multi-byte ones; neither is an ODDError.
             declared = None
         if declared is not None and (declared[0].casefold(), declared[1]) != (
             download.set_id.casefold(),

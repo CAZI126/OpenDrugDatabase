@@ -197,10 +197,7 @@ def test_bytes_declaring_another_set_id_are_refused_before_writing(tmp_path: Pat
 @pytest.mark.parametrize(
     "body",
     [
-        pytest.param(
-            b'<?xml version="1.0" encoding="bogus"?><document/>',
-            marks=pytest.mark.xfail(strict=True, reason="K1 review: LookupError escapes"),
-        ),
+        b'<?xml version="1.0" encoding="bogus"?><document/>',
         b'<?xml version="1.0" encoding="UTF-16LE"?>\x00<\x00d\x00/\x00>\x00',
     ],
     ids=["unknown-encoding", "multibyte-without-bom"],
