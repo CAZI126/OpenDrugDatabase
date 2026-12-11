@@ -157,9 +157,15 @@ class UrllibTransport:
             try:
                 body = exc.read(max_bytes + 1)
             except (TimeoutError, OSError, HTTPException) as read_error:
+                status = int(exc.code)
                 raise NetworkFailure(
                     f"DailyMed error response could not be read: {read_error!r}",
-                    details={"url": url, "status_code": int(exc.code)},
+                    details={
+                        "url": url,
+                        "status_code": status,
+                        # Same retry rule as a readable error response.
+                        "transient": status == 429 or 500 <= status <= 599,
+                    },
                 ) from read_error
             return HTTPResponse(
                 status_code=int(exc.code),

@@ -99,11 +99,7 @@ class _CountingOpener(_Opener):
 @pytest.mark.parametrize(
     ("status", "tries"),
     [
-        pytest.param(
-            404,
-            1,
-            marks=pytest.mark.xfail(strict=True, reason="K13 review: the 404 was retried"),
-        ),
+        (404, 1),
         (503, 3),
     ],
 )
