@@ -86,3 +86,41 @@ def test_a_truncated_success_body_is_a_network_failure() -> None:
 def test_a_reset_while_reading_a_success_body_is_still_a_network_failure() -> None:
     with pytest.raises(NetworkFailure):
         _get(_transport(_Response(ConnectionResetError("reset"))))
+
+
+class _CountingOpener(_Opener):
+    calls = 0
+
+    def open(self, *args: Any, **kwargs: Any) -> Any:
+        self.calls += 1
+        return super().open(*args, **kwargs)
+
+
+@pytest.mark.parametrize(
+    ("status", "tries"),
+    [
+        pytest.param(
+            404,
+            1,
+            marks=pytest.mark.xfail(strict=True, reason="K13 review: the 404 was retried"),
+        ),
+        (503, 3),
+    ],
+)
+def test_a_failed_error_body_read_keeps_the_status_retry_rule(status: int, tries: int) -> None:
+    # Found in review: a permanent status such as 404 was retried when its
+    # body failed to read, because the failure carried no transient flag.
+    from urllib.error import HTTPError
+
+    from odd.connectors.dailymed.client import DailyMedConnector
+
+    error = HTTPError(URL, status, "error", Message(), _Body(ConnectionResetError("reset")))  # type: ignore[arg-type]
+    opener = _CountingOpener(error)
+    transport = UrllibTransport()
+    transport._opener = opener  # type: ignore[assignment]
+    connector = DailyMedConnector(
+        transport=transport, sleep=lambda _seconds: None, max_retries=2
+    )
+    with pytest.raises(NetworkFailure):
+        connector.lookup("apixaban")
+    assert opener.calls == tries
