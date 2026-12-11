@@ -246,7 +246,9 @@ Returns the whole preserved label as an answer body that ODD assembles itself (o
 Every image is shown as a named marker that carries the label's own image description.
 
 `question_type` (pediatric, geriatric, interactions, preg_lact, hepatic, renal, abuse, contra, boxed)
-only moves the matching chapters to the top. Nothing is ever left out.
+only moves the matching chapters to the top. Nothing is ever left out. Any other value is
+refused with `BAD_ARGUMENT`, so a misspelt type is never answered in plain label order.
+The check is case-sensitive; surrounding spaces are ignored, and a blank value means label order.
 
 Before returning, ODD checks the body of the answer against the raw label:
 - every text unit (paragraph, list item, table cell, title, caption), every piece of text written
