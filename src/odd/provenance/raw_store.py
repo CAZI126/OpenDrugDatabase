@@ -489,10 +489,17 @@ class QuarantineStore:
             if quarantine_record_id
             else "failure.json"
         )
+        content = canonical_json_bytes(diagnostic) + b"\n"
         diagnostic_path = directory / diagnostic_name
-        if not diagnostic_path.exists():
-            _atomic_create(diagnostic_path, canonical_json_bytes(diagnostic) + b"\n")
-        return diagnostic_path
+        if _atomic_create(diagnostic_path, content) or diagnostic_path.read_bytes() == content:
+            return diagnostic_path
+        # A different failure already holds that name (a later failure of the same
+        # identity, or another set id that sanitizes to this directory). Keep both:
+        # never overwrite the first, and never hand its file back as this record.
+        extra_path = directory / f"{diagnostic_path.stem}-{sha256_bytes(content)[:16]}.json"
+        if not extra_path.exists():
+            _atomic_create(extra_path, content)
+        return extra_path
 
 
 def _atomic_create(path: Path, content: bytes) -> bool:

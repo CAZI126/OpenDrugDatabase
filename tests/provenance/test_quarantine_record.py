@@ -13,8 +13,6 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
-import pytest
-
 from odd.errors import ParserFailure, ProvenanceValidationFailure
 from odd.provenance.raw_store import QuarantineStore
 
@@ -33,12 +31,6 @@ def _record(store: QuarantineStore, *, set_id: str = "abc", error: object) -> Pa
     )
 
 
-DROPPED = pytest.mark.xfail(
-    reason="#54 K12: a second failure is dropped and the first file returned", strict=True
-)
-
-
-@DROPPED
 def test_a_second_different_failure_is_kept_beside_the_first(tmp_path: Path) -> None:
     store = QuarantineStore(tmp_path)
     first = _record(store, error=ParserFailure("first error"))
@@ -49,7 +41,6 @@ def test_a_second_different_failure_is_kept_beside_the_first(tmp_path: Path) -> 
     assert json.loads(second.read_text())["diagnostic_message"] == "second, different error"
 
 
-@DROPPED
 def test_set_ids_that_share_a_directory_keep_their_own_records(tmp_path: Path) -> None:
     store = QuarantineStore(tmp_path)
     slash = _record(store, set_id="a/b", error=ParserFailure("for a/b"))
