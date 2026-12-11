@@ -253,3 +253,49 @@ def test_the_cli_refuses_the_switch_without_a_slice(tmp_path: Path) -> None:
             ]
         )
     assert stopped.value.code == 2
+
+
+# The switch is never dropped without a word (independent review of #5).
+
+
+def test_an_index_request_refuses_the_switch_even_with_slice_set(tmp_path: Path) -> None:
+    # index_only wins over slice_only, so the switch would be dropped silently.
+    with pytest.raises(ValueError, match="include_subsections"):
+        _slice(_core(tmp_path), index_only=True, include_subsections=True)
+
+
+@pytest.mark.parametrize("value", ["false", "true", 1, 0, None])
+def test_the_switch_takes_only_true_or_false(tmp_path: Path, value: Any) -> None:
+    with pytest.raises(ValueError, match="include_subsections"):
+        _slice(_core(tmp_path), section_codes=(SPECIFIC_POPULATIONS,), include_subsections=value)
+
+
+def test_the_cli_refuses_the_switch_with_an_index(tmp_path: Path) -> None:
+    from odd.core.cli import main
+
+    with pytest.raises(SystemExit) as stopped:
+        main(
+            [
+                "extract",
+                "--set-id",
+                ELIQUIS_SET_ID,
+                "--data-dir",
+                str(tmp_path),
+                "--slice",
+                "--index-only",
+                "--include-subsections",
+            ]
+        )
+    assert stopped.value.code == 2
+
+
+def test_the_cli_slice_help_names_the_switch() -> None:
+    from odd.core.cli import build_parser
+
+    text = build_parser().format_help() + "".join(
+        action.format_help()
+        for action in build_parser()._subparsers._group_actions  # type: ignore[union-attr]
+        for action in action.choices.values()
+    )
+    assert "without widening a section to its subsections" not in text
+    assert "unless --include-subsections" in text
