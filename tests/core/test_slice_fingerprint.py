@@ -145,7 +145,6 @@ def with_drugsfda(payload: dict, value: bool) -> dict:
     return payload
 
 
-@pytest.mark.xfail(strict=True, reason="audit D3: include_drugsfda is not in the name")
 def test_asking_for_fda_rows_gets_a_different_fingerprint() -> None:
     for codes, locators in (([CODE], []), ([], [A]), ([], [])):
         plain = with_drugsfda(request(codes=codes, locators=locators), False)
@@ -162,7 +161,6 @@ def test_a_request_without_fda_rows_keeps_the_fingerprint_it_always_had() -> Non
         ) == slice_fingerprint(request(codes=codes, locators=locators))
 
 
-@pytest.mark.xfail(strict=True, reason="audit D3: the second write replaces the first")
 def test_slices_with_and_without_fda_rows_keep_both_files(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

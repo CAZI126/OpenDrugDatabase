@@ -461,8 +461,10 @@ def slice_fingerprint(payload: dict[str, Any]) -> str:
     so they belong in the name.
 
     A request that names no locator keeps the fingerprint it has always had, so
-    slice files already written stay reachable. Anything naming a locator, or
-    asking for subsections (#5), is fingerprinted over canonical JSON instead,
+    slice files already written stay reachable. Anything naming a locator,
+    asking for subsections (#5), or asking for Drugs@FDA rows (audit D3, since
+    those rows change the contents as much as a section does) is fingerprinted
+    over canonical JSON instead,
     which separates the fields structurally rather than by a delimiter a value
     could itself contain. The
     two forms cannot be confused: canonical JSON begins with a brace, and no
@@ -477,7 +479,8 @@ def slice_fingerprint(payload: dict[str, Any]) -> str:
     locators = request.get("requested_section_locators", [])
     numbers = request.get("requested_application_numbers", [])
     subsections = request.get("include_subsections") is True
-    if not locators and not subsections:
+    drugsfda = request.get("include_drugsfda") is True
+    if not locators and not subsections and not drugsfda:
         material = f"{','.join(codes)}|{','.join(numbers)}".encode()
     else:
         material = canonical_json_bytes({
@@ -485,5 +488,6 @@ def slice_fingerprint(payload: dict[str, Any]) -> str:
             "requested_section_codes": list(codes),
             "requested_section_locators": list(locators),
             **({"include_subsections": True} if subsections else {}),
+            **({"include_drugsfda": True} if drugsfda else {}),
         })
     return sha256_bytes(material)[:12]
