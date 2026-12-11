@@ -15,6 +15,7 @@ from odd.provenance.raw_store import QuarantineStore, RawStore
 from tests.odd_support import (
     APIXABAN_SEARCH,
     ELIQUIS_XML,
+    FIXTURE_DIRECTORY,
     NOW,
     SET_ID,
     SOURCE_VERSION,
@@ -154,3 +155,42 @@ def test_download_identity_mismatch_is_rejected(tmp_path: Path) -> None:
     mismatched = replace(client.download(decision.selected), source_version="29")
     with pytest.raises(ProvenanceValidationFailure):
         RawStore(tmp_path / "raw").store(mismatched, lookup, decision)
+
+
+# #54 K1: the bytes must declare the identity they are filed under. A label
+# updated between search and download, or a wrong target behind an HTTP 200,
+# used to be stored permanently under the requested version.
+@pytest.mark.xfail(strict=True, reason="#54 K1: declared identity not checked before storing")
+def test_bytes_declaring_another_version_are_refused_before_writing(tmp_path: Path) -> None:
+    v29 = (FIXTURE_DIRECTORY / "history" / "apixaban_eliquis_v29.xml").read_bytes()
+    client, _transport = connector()
+    lookup = client.lookup("apixaban")
+    from odd.connectors.dailymed.selection import select_apixaban_candidate
+
+    decision = select_apixaban_candidate(lookup)
+    wrong = replace(client.download(decision.selected), body=v29)
+    store = RawStore(tmp_path / "raw")
+    with pytest.raises(ProvenanceValidationFailure, match="declares"):
+        store.store(wrong, lookup, decision)
+    assert not list((tmp_path / "raw").rglob("label.xml"))
+    # The genuine bytes can still be stored afterwards.
+    raw = store.store(client.download(decision.selected), lookup, decision)
+    assert raw.identity.source_version == decision.selected.source_version
+
+
+@pytest.mark.xfail(strict=True, reason="#54 K1: declared identity not checked before storing")
+def test_bytes_declaring_another_set_id_are_refused_before_writing(tmp_path: Path) -> None:
+    client, _transport = connector()
+    lookup = client.lookup("apixaban")
+    from odd.connectors.dailymed.selection import select_apixaban_candidate
+
+    decision = select_apixaban_candidate(lookup)
+    genuine = client.download(decision.selected)
+    marker = b'<setId root="' + decision.selected.set_id.encode()
+    assert marker in genuine.body
+    other = genuine.body.replace(
+        marker, b'<setId root="00000000-0000-0000-0000-000000000000', 1
+    )
+    with pytest.raises(ProvenanceValidationFailure, match="declares"):
+        RawStore(tmp_path / "raw").store(replace(genuine, body=other), lookup, decision)
+    assert not list((tmp_path / "raw").rglob("label.xml"))
