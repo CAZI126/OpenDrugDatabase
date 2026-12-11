@@ -26,13 +26,11 @@ def _extract(core: Any, **options: Any) -> Any:
     return core.extract(ELIQUIS_SET_ID, ELIQUIS_VERSION, offline=True, write=False, **options)
 
 
-@pytest.mark.xfail(strict=True, reason="#54 K3: filter dropped silently")
 def test_a_slice_refuses_a_section_name_filter(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="section_name_contains"):
         _extract(_core(tmp_path), slice_only=True, section_name_contains=("DOSAGE",))
 
 
-@pytest.mark.xfail(strict=True, reason="#54 K3: filter dropped silently")
 @pytest.mark.parametrize(
     "options",
     [
@@ -46,7 +44,6 @@ def test_an_index_refuses_every_section_filter(tmp_path: Path, options: dict[str
         _extract(_core(tmp_path), index_only=True, **options)
 
 
-@pytest.mark.xfail(strict=True, reason="#54 K3: filter dropped silently")
 def test_a_whole_bundle_refuses_section_locators(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="section_locators"):
         _extract(_core(tmp_path), section_locators=("/document[1]",))
@@ -59,7 +56,6 @@ def test_the_filters_each_request_does_take_still_work(tmp_path: Path) -> None:
     assert _extract(core, index_only=True).payload
 
 
-@pytest.mark.xfail(strict=True, reason="#54 K3: filter dropped silently")
 @pytest.mark.parametrize(
     "flags",
     [

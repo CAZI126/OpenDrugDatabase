@@ -256,6 +256,14 @@ def main(argv: Sequence[str] | None = None, stream: TextIO | None = None) -> int
     ):
         # --index-only wins over --slice, so the switch would be dropped silently.
         parser.error("--include-subsections applies to --slice only, not --index-only")
+    if getattr(arguments, "index_only", False) and (
+        getattr(arguments, "section_code", None) or getattr(arguments, "section_name", None)
+    ):
+        # An index names every section, so a filter would be dropped silently (#54 K3).
+        parser.error("--section-code and --section-name cannot be combined with --index-only")
+    if getattr(arguments, "slice_only", False) and getattr(arguments, "section_name", None):
+        # A slice takes section codes only; the name would be dropped silently (#54 K3).
+        parser.error("--section-name cannot be combined with --slice; use --section-code")
     pipeline = CorePipeline(data_root=arguments.data_dir)
     try:
         payload, code = _dispatch(pipeline, arguments)
