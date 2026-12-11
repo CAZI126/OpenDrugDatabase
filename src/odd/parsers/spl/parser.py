@@ -121,6 +121,20 @@ def parse_document_root(
     return root
 
 
+def declared_identity(xml_bytes: bytes) -> tuple[str, str]:
+    """Return the ``(setId, versionNumber)`` the document states about itself.
+
+    The same guards as the parser apply. Raw storage uses this before writing,
+    so bytes are never filed under an identity they do not declare.
+    """
+
+    root = parse_document_root(xml_bytes)
+    return (
+        _required_attribute(root, "setId", "root"),
+        _required_attribute(root, "versionNumber", "value"),
+    )
+
+
 def build_locator_map(root: ElementTree.Element) -> dict[ElementTree.Element, str]:
     """Map every element to its stable local-name/position locator."""
 

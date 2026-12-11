@@ -29,6 +29,7 @@ from odd.models import (
     SelectionDecision,
     SourceIdentity,
 )
+from odd.parsers.spl.parser import declared_identity
 from odd.provenance.canonical import canonical_json_bytes
 from odd.provenance.hashing import sha256_bytes, sha256_file
 
@@ -56,6 +57,32 @@ class RawStore:
         ):
             raise ProvenanceValidationFailure(
                 "download identity differs from the selected DailyMed candidate"
+            )
+        # The bytes must state the identity they are filed under. A label updated
+        # between search and download, or a wrong target behind an HTTP 200, would
+        # otherwise sit at this path for good and block the genuine bytes (#54 K1).
+        # Bytes the parser cannot read are still preserved as received: the parse
+        # step fails on them later and keeps them as evidence of that failure.
+        try:
+            declared: tuple[str, str] | None = declared_identity(download.body)
+        except (ODDError, LookupError, ValueError):
+            # expat raises LookupError for an unknown declared encoding and
+            # ValueError for some multi-byte ones; neither is an ODDError.
+            declared = None
+        if declared is not None and (declared[0].casefold(), declared[1]) != (
+            download.set_id.casefold(),
+            download.source_version,
+        ):
+            declared_set_id, declared_version = declared
+            raise ProvenanceValidationFailure(
+                "the downloaded document declares a different identity than requested",
+                details={
+                    "declared_set_id": declared_set_id,
+                    "declared_source_version": declared_version,
+                    "requested_set_id": download.set_id,
+                    "requested_source_version": download.source_version,
+                    "source_url": download.source_url,
+                },
             )
         raw_sha256 = sha256_bytes(download.body)
         identity = SourceIdentity(
