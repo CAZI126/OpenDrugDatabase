@@ -174,13 +174,13 @@ $Database = "$Pilot\database\odd.sqlite3"
 $ParentRun = "<ODD004_LIVE_RUN_ID>"
 $ParentDatabaseSha256 = "<HASH_OF_IMMUTABLE_ODD004_DATABASE>"
 
-odd --data-dir $Pilot --database $Database enrichment plan `
+odd-legacy --data-dir $Pilot --database $Database enrichment plan `
   --parent-run $ParentRun --ranks 1 `
   --max-requests 806 --max-bytes 220000000 --timeout 30 `
   --retry-limit 1 --rate-delay 0.30 --max-response-bytes 262144 `
   --max-detail-pages 2 --max-tier2-candidates 0
 
-odd --data-dir $Pilot --database $Database enrichment run `
+odd-legacy --data-dir $Pilot --database $Database enrichment run `
   --parent-run $ParentRun --new-observation --ranks 1 `
   --parent-database-sha256 $ParentDatabaseSha256 --max-tier 1 `
   --max-requests 806 --max-bytes 220000000 --timeout 30 `
@@ -196,22 +196,22 @@ If an execution stops at its budget, resume only the same run ID. New explicit l
 execution segment and cannot erase earlier evidence:
 
 ```powershell
-odd --data-dir $Pilot --database $Database enrichment run `
+odd-legacy --data-dir $Pilot --database $Database enrichment run `
   --resume <ENRICHMENT_RUN_ID> --max-tier 1 `
   --max-requests 806 --max-bytes 220000000 --timeout 30 `
   --retry-limit 1 --rate-delay 0.30 --max-response-bytes 262144 `
   --max-detail-pages 2 --max-tier2-candidates 0
 
-odd --data-dir $Pilot --database $Database enrichment status --run <ENRICHMENT_RUN_ID>
-odd --data-dir $Pilot --database $Database enrichment evidence `
+odd-legacy --data-dir $Pilot --database $Database enrichment status --run <ENRICHMENT_RUN_ID>
+odd-legacy --data-dir $Pilot --database $Database enrichment evidence `
   --run <ENRICHMENT_RUN_ID> --rank 1
-odd --data-dir $Pilot --database $Database enrichment decisions `
+odd-legacy --data-dir $Pilot --database $Database enrichment decisions `
   --run <ENRICHMENT_RUN_ID> --rank 1
-odd --data-dir $Pilot --database $Database enrichment report `
+odd-legacy --data-dir $Pilot --database $Database enrichment report `
   --run <ENRICHMENT_RUN_ID> --format text --output "$Pilot\reports\report.txt"
-odd --data-dir $Pilot --database $Database enrichment report `
+odd-legacy --data-dir $Pilot --database $Database enrichment report `
   --run <ENRICHMENT_RUN_ID> --format json --output "$Pilot\reports\report.json"
-odd --data-dir $Pilot --database $Database enrichment verify --run <ENRICHMENT_RUN_ID>
+odd-legacy --data-dir $Pilot --database $Database enrichment verify --run <ENRICHMENT_RUN_ID>
 ```
 
 Do not expand from rank 1 unless Tier 1 materially reduces the candidate set, all extraction rules
