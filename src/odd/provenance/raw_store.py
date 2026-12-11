@@ -490,16 +490,33 @@ class QuarantineStore:
             else "failure.json"
         )
         content = canonical_json_bytes(diagnostic) + b"\n"
+        # Two records are the same failure when they differ only in recorded_at.
+        # The first time a failure was seen stays on file.
+        failure_key = _failure_key(diagnostic)
         diagnostic_path = directory / diagnostic_name
-        if _atomic_create(diagnostic_path, content) or diagnostic_path.read_bytes() == content:
+        if _atomic_create(diagnostic_path, content) or _same_failure(diagnostic_path, failure_key):
             return diagnostic_path
         # A different failure already holds that name (a later failure of the same
         # identity, or another set id that sanitizes to this directory). Keep both:
         # never overwrite the first, and never hand its file back as this record.
-        extra_path = directory / f"{diagnostic_path.stem}-{sha256_bytes(content)[:16]}.json"
+        extra_path = directory / f"{diagnostic_path.stem}-{sha256_bytes(failure_key)[:16]}.json"
         if not extra_path.exists():
             _atomic_create(extra_path, content)
         return extra_path
+
+
+def _failure_key(diagnostic: dict[str, Any]) -> bytes:
+    return canonical_json_bytes(
+        {key: value for key, value in diagnostic.items() if key != "recorded_at"}
+    )
+
+
+def _same_failure(path: Path, failure_key: bytes) -> bool:
+    try:
+        existing = json.loads(path.read_bytes())
+    except (OSError, ValueError):
+        return False
+    return isinstance(existing, dict) and _failure_key(existing) == failure_key
 
 
 def _atomic_create(path: Path, content: bytes) -> bool:

@@ -13,8 +13,6 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
-import pytest
-
 from odd.errors import ParserFailure, ProvenanceValidationFailure
 from odd.provenance.raw_store import QuarantineStore
 
@@ -61,7 +59,6 @@ def test_the_same_record_twice_is_one_file(tmp_path: Path) -> None:
     assert len(list(first.parent.glob("failure*.json"))) == 1
 
 
-@pytest.mark.xfail(strict=True, reason="K12 review: recorded_at made every retry a new file")
 def test_the_same_failure_at_a_later_time_is_still_one_file(tmp_path: Path) -> None:
     # Found in review: the record holds recorded_at, so a retried fetch or a
     # resumed batch wrote one more file each time for the same failure.
