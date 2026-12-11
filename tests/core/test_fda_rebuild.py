@@ -13,8 +13,6 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-import pytest
-
 from tests.core.test_core_pipeline import ELIQUIS_SET_ID, ELIQUIS_VERSION, ELIQUIS_XML, pipeline
 from tests.core.test_drugsfda import archive_bytes, preserve_fixture_archive, spl_with_application
 
@@ -214,7 +212,6 @@ def test_a_real_bundle_from_a_label_naming_no_application_verifies(tmp_path: Pat
     assert core.verify(_index(core)).ok is True
 
 
-@pytest.mark.xfail(strict=True, reason="#30 review: the index path trusts the manifest's digest")
 def test_an_index_forged_to_match_an_altered_archive_fails(tmp_path: Path) -> None:
     core = _core(tmp_path)
     payload = _index(core)
