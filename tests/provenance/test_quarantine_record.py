@@ -13,6 +13,8 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
+
 from odd.errors import ParserFailure, ProvenanceValidationFailure
 from odd.provenance.raw_store import QuarantineStore
 
@@ -57,3 +59,27 @@ def test_the_same_record_twice_is_one_file(tmp_path: Path) -> None:
 
     assert first == again
     assert len(list(first.parent.glob("failure*.json"))) == 1
+
+
+@pytest.mark.xfail(strict=True, reason="K12 review: recorded_at made every retry a new file")
+def test_the_same_failure_at_a_later_time_is_still_one_file(tmp_path: Path) -> None:
+    # Found in review: the record holds recorded_at, so a retried fetch or a
+    # resumed batch wrote one more file each time for the same failure.
+    store = QuarantineStore(tmp_path)
+    kwargs = {"set_id": "abc", "source_version": "1", "raw_sha256": HASH, "stage": "ingestion"}
+    first = store.record(**kwargs, error=ParserFailure("same"), recorded_at=WHEN)
+    later = store.record(
+        **kwargs, error=ParserFailure("same"), recorded_at=datetime(2027, 1, 1, tzinfo=UTC)
+    )
+    other = store.record(
+        **kwargs, error=ParserFailure("other"), recorded_at=datetime(2027, 1, 1, tzinfo=UTC)
+    )
+    other_later = store.record(
+        **kwargs, error=ParserFailure("other"), recorded_at=datetime(2027, 2, 1, tzinfo=UTC)
+    )
+
+    assert later == first
+    assert other_later == other != first
+    assert len(list(first.parent.glob("failure*.json"))) == 2
+    # The first time a failure was seen is what stays on file.
+    assert json.loads(first.read_text())["recorded_at"].startswith("2026-12-11")
