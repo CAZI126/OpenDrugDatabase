@@ -292,10 +292,8 @@ def test_the_cli_refuses_the_switch_with_an_index(tmp_path: Path) -> None:
 def test_the_cli_slice_help_names_the_switch() -> None:
     from odd.core.cli import build_parser
 
-    text = build_parser().format_help() + "".join(
-        action.format_help()
-        for action in build_parser()._subparsers._group_actions  # type: ignore[union-attr]
-        for action in action.choices.values()
-    )
+    group = build_parser()._subparsers._group_actions  # type: ignore[union-attr]
+    helps = [sub.format_help() for action in group for sub in action.choices.values()]
+    text = " ".join(" ".join(helps).split())  # help text wraps lines
     assert "without widening a section to its subsections" not in text
     assert "unless --include-subsections" in text

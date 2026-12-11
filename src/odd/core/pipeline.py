@@ -324,9 +324,13 @@ class CorePipeline:
         behind, for a caller that wants to read the evidence rather than keep it.
         """
 
-        if include_subsections and not slice_only:
+        if not isinstance(include_subsections, bool):
+            # "false" is truthy; never guess what a caller meant.
+            raise ValueError("include_subsections must be true or false")
+        if include_subsections and (index_only or not slice_only):
             # A whole bundle already carries every section, and an index names
-            # them all; the switch only decides what a slice returns.
+            # them all; the switch only decides what a slice returns. An index
+            # request wins over a slice, so the switch would be dropped silently.
             raise ValueError("include_subsections applies to a slice only")
         raw = self.raw_store.resolve(set_id, source_version)
         xml_bytes = raw.label_path.read_bytes()

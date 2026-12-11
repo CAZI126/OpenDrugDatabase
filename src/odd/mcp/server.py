@@ -292,7 +292,11 @@ def dispatch(tools: OddTools, name: str, arguments: dict[str, Any]) -> dict[str,
                 arguments.get("application_number"),
                 arguments.get("source_version"),
                 [str(locator) for locator in locators],
-                arguments.get("include_subsections") is True,
+                # Absent means off; anything else must be true or false, and the
+                # tool refuses it otherwise rather than read "false" as on.
+                arguments.get("include_subsections", False)
+                if arguments.get("include_subsections") is not None
+                else False,
             )
         if name == "odd_verify_document":
             return tools.verify_document(
