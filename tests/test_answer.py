@@ -643,3 +643,19 @@ def test_the_rebuilt_row_marks_a_superscript_as_its_cell_line_does() -> None:
 def test_the_answer_says_what_the_marks_mean() -> None:
     head = compose_answer(SMALL).text.split(BODY_HEADING, 1)[0]
     assert "^{" in head and "_{" in head
+
+
+@pytest.mark.xfail(strict=True, reason="audit D12: an unknown question_type is ignored")
+def test_mcp_compose_answer_refuses_an_unknown_question_type(tmp_path: Path) -> None:
+    """A misspelt type would otherwise return label order as if it had been honoured."""
+
+    pipeline(tmp_path).run("apixaban", set_id=ELIQUIS_SET_ID, source_version=ELIQUIS_VERSION)
+    tools = OddTools(data_root=tmp_path / "data")
+    with pytest.raises(ToolError) as error:
+        tools.compose_answer(ELIQUIS_SET_ID, question_type="pregnancy")
+    refused = error.value.as_dict()["error"]
+    assert refused["code"] == "BAD_ARGUMENT"
+    assert "preg_lact" in refused["message"]
+    # Absent and blank still mean "label order".
+    assert tools.compose_answer(ELIQUIS_SET_ID)["status"] == "ok"
+    assert tools.compose_answer(ELIQUIS_SET_ID, question_type="")["status"] == "ok"
