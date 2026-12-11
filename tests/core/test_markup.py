@@ -1,8 +1,12 @@
-"""text_marked (odd-markup/1.0.0) and the cell-text boundary fix (tables 1.1.0)."""
+"""text_marked (odd-markup), cell-text boundaries, and footnote references (audit D1)."""
 
 from xml.etree import ElementTree
 
-from odd.core.markup import plain_text, render_marked
+import pytest
+
+from odd.core.markup import MARKUP_VERSION, plain_text, render_marked
+from odd.core.tables import TABLES_SCHEMA_VERSION, footnote_ids, section_layout
+from odd.parsers.spl.parser import parse_document_root
 
 NS = 'xmlns="urn:hl7-org:v3"'
 
@@ -74,3 +78,48 @@ def test_dropped_footnote_does_not_make_a_new_dose() -> None:
 def test_footnote_reference_leaves_a_space() -> None:
     cell = ElementTree.fromstring(f'<td {NS}>1<footnoteRef IDREF="a"/>5</td>')
     assert plain_text(cell, drop_footnotes=True) == "1 5"
+
+
+# -- a footnote reference is a mark too (audit #54 D1) ----------------------
+# A <footnoteRef/> left no trace in text_marked, so "1<footnoteRef/>5" read "15"
+# there while the cell text already reads "1 5" (#46). docs/mcp.md tells readers
+# to take numbers next to a footnote from text_marked, so it must keep the mark.
+@pytest.mark.xfail(strict=True, reason="audit D1: a footnote reference vanishes")
+def test_a_footnote_reference_is_marked_where_it_sits() -> None:
+    assert _marked('Take 1<footnoteRef IDREF="f1"/>5 mg') == "Take 1[footnote: f1]5 mg"
+    assert _marked('125<footnoteRef IDREF="f1"/>', in_table=True) == "125[footnote: f1]"
+    # A reference that names nothing is still a mark, not nothing.
+    assert _marked("1<footnoteRef/>5") == "1[footnote]5"
+
+
+def _layout(body: str) -> dict:
+    root = parse_document_root(
+        (
+            '<?xml version="1.0" encoding="UTF-8"?><document xmlns="urn:hl7-org:v3">'
+            '<component><structuredBody><component><section ID="S1"><code code="34067-9"/>'
+            f"<title>T</title><text>{body}</text></section></component></structuredBody>"
+            "</component></document>"
+        ).encode()
+    )
+    section = next(e for e in root.iter() if e.tag.endswith("}section"))
+    parents = {child: parent for parent in root.iter() for child in parent}
+    return section_layout(section, parents=parents, names=footnote_ids(root))
+
+
+@pytest.mark.xfail(strict=True, reason="audit D1: a cell's footnote reference is not listed")
+def test_a_cell_lists_the_footnotes_it_refers_to() -> None:
+    layout = _layout(
+        "<table><tbody><tr><td>1<footnoteRef IDREF=\"f1\"/>5</td><td>2</td></tr></tbody>"
+        '<tfoot><tr><td><footnote ID="f1">note</footnote></td></tr></tfoot></table>'
+    )
+    first, second = layout["tables"][0]["rows"][0]["cells"]
+    assert first["text"] == "1 5"
+    assert first["text_marked"] == "1[footnote: f1]5"
+    assert first["footnote_refs"] == ["f1"]
+    assert second["footnote_refs"] == []
+
+
+@pytest.mark.xfail(strict=True, reason="audit D1: the versions must say the output changed")
+def test_the_versions_say_the_output_changed() -> None:
+    assert MARKUP_VERSION == "odd-markup/1.2.0"
+    assert TABLES_SCHEMA_VERSION == "odd-section-tables/1.4.0"
