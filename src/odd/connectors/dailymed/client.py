@@ -53,6 +53,7 @@ MAX_TRANSPORT_RESPONSE_BYTES = MAX_XML_RESPONSE_BYTES
 DEFAULT_MAX_RETRIES = 2
 DEFAULT_RETRY_BACKOFF_SECONDS = 0.5
 DEFAULT_MAX_BACKOFF_SECONDS = 8.0
+_UTF8_BOM = b"\xef\xbb\xbf"
 DEFAULT_INTER_REQUEST_DELAY_SECONDS = 0.2
 LIVE_PAGE_SIZE = 100
 DETAIL_PAGE_SIZE = 100
@@ -1109,7 +1110,7 @@ def _validate_xml_representation(body: bytes, response: HTTPResponse) -> None:
         "transient": False,
         "url": response.url,
     }
-    if not body.lstrip().startswith(b"<"):
+    if not body.removeprefix(_UTF8_BOM).lstrip().startswith(b"<"):
         raise NetworkFailure(
             "DailyMed response declared XML but its bytes are not an XML representation",
             details=details,
