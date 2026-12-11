@@ -157,7 +157,7 @@ class OddTools:
 
     # -- 1. which preserved documents could this question be about? ---------
     def find_documents(self, query: str) -> dict[str, Any]:
-        """List every preserved document whose own text matches ``query``.
+        """List every document in the catalog whose own text matches ``query``.
 
         The match is a case-insensitive substring of what the document states
         about itself -- its title, brand names, generic name, and active
