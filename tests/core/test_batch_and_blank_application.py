@@ -36,7 +36,6 @@ def _prepared(tmp_path: Path) -> Any:
     return core
 
 
-@pytest.mark.xfail(reason="#54 K6: verify-only asks for a fresh FDA archive", strict=True)
 def test_verify_only_with_drugsfda_reaches_nothing_off_this_machine(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -54,7 +53,6 @@ def test_verify_only_with_drugsfda_reaches_nothing_off_this_machine(
     assert report["items"][0]["status"] != ERROR
 
 
-@pytest.mark.xfail(reason="#54 K6: verify-only asks for a fresh FDA archive", strict=True)
 def test_verify_only_with_drugsfda_cites_an_archive_already_preserved(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -67,10 +65,6 @@ def test_verify_only_with_drugsfda_cites_an_archive_already_preserved(
     assert report["items"][0]["status"] != ERROR
 
 
-@pytest.mark.xfail(
-    reason="#54 K11: a second version of the same set id is dropped as a duplicate",
-    strict=True,
-)
 def test_two_versions_of_one_set_id_are_two_rows(tmp_path: Path) -> None:
     core = _prepared(tmp_path)
 
@@ -101,9 +95,6 @@ def test_the_same_version_twice_is_still_one_row(tmp_path: Path) -> None:
     assert report["duplicates_ignored"] == 1
 
 
-@pytest.mark.xfail(
-    reason="#54 K11: an error that is not an ODDError stops the whole batch", strict=True
-)
 def test_an_unexpected_error_costs_only_its_own_item(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -122,12 +113,6 @@ def test_an_unexpected_error_costs_only_its_own_item(
     assert second["set_id"] == ABSENT_SET_ID
 
 
-BLANK = pytest.mark.xfail(
-    reason="#54 K7: a blank application number drops every FDA row", strict=True
-)
-
-
-@BLANK
 @pytest.mark.parametrize("blank", [" ", ""])
 def test_extract_refuses_a_blank_application_number(tmp_path: Path, blank: str) -> None:
     core = _prepared(tmp_path)
@@ -142,7 +127,6 @@ def test_extract_refuses_a_blank_application_number(tmp_path: Path, blank: str) 
         )
 
 
-@BLANK
 def test_the_cli_refuses_a_blank_application_number(tmp_path: Path) -> None:
     with pytest.raises(SystemExit) as exit_info:
         cli_main(
@@ -160,7 +144,6 @@ def test_the_cli_refuses_a_blank_application_number(tmp_path: Path) -> None:
     assert exit_info.value.code == 2
 
 
-@BLANK
 def test_mcp_reads_a_blank_application_number_as_none_named(tmp_path: Path) -> None:
     surface = tools(tmp_path, with_application=True)
     preserve_fixture_archive(surface.pipeline, archive_bytes())

@@ -60,6 +60,7 @@ EMPTY_SECTION_INDEX = "EMPTY_SECTION_INDEX"
 INCOMPLETE_SECTION_INDEX = "INCOMPLETE_SECTION_INDEX"
 INDEX_VERIFICATION_FAILED = "INDEX_VERIFICATION_FAILED"
 STORED_VERSION_DIFFERS = "STORED_VERSION_DIFFERS"
+UNEXPECTED_FAILURE = "UNEXPECTED_FAILURE"
 
 __all__ = [
     "AMBIGUOUS",
@@ -219,7 +220,7 @@ def run_batch(
     """
 
     items: list[BatchItem] = []
-    seen: set[str] = set()
+    seen: set[tuple[str, str]] = set()
     duplicates = 0
     for supplied in identities:
         entry = (
@@ -227,8 +228,10 @@ def run_batch(
             if isinstance(supplied, ManifestEntry)
             else ManifestEntry(set_id=supplied, drug=drug)
         )
-        key = entry.set_id.strip().casefold()
-        if not key:
+        # Two versions of one set id are two documents; only an exact repeat of
+        # the same request is a duplicate.
+        key = (entry.set_id.strip().casefold(), (entry.source_version or "").strip())
+        if not key[0]:
             items.append(
                 BatchItem(
                     set_id=entry.set_id,
@@ -245,8 +248,8 @@ def run_batch(
         seen.add(key)
         # Each identity is its own attempt. Nothing below may raise past here,
         # or one bad document would cost every document behind it.
-        items.append(
-            _run_one(
+        try:
+            item = _run_one(
                 pipeline,
                 entry,
                 fallback_drug=drug,
@@ -254,7 +257,18 @@ def run_batch(
                 fetch_missing_by_set_id=fetch_missing_by_set_id,
                 verify_only=verify_only,
             )
-        )
+        except Exception as error:  # noqa: BLE001 - one item must not stop the rest
+            # _run_one reports every ODDError itself. Anything else (an unreadable
+            # file, a bug) is still this item's failure alone, reported as such.
+            item = BatchItem(
+                set_id=entry.set_id.strip(),
+                drug=entry.drug or drug,
+                requested_source_version=entry.source_version,
+                status=ERROR,
+                error_code=UNEXPECTED_FAILURE,
+                error=f"{type(error).__name__}: {error}",
+            )
+        items.append(item)
     counts = {name: 0 for name in (VERIFIED, AMBIGUOUS, UNKNOWN, ERROR)}
     for item in items:
         counts[item.status] += 1
@@ -348,6 +362,8 @@ def _run_one(
             requested_term=drug,
             index_only=True,
             include_drugsfda=include_drugsfda,
+            # verify-only reads an FDA archive already preserved here, never a new one.
+            offline=verify_only,
         )
     except ODDError as error:
         return BatchItem(

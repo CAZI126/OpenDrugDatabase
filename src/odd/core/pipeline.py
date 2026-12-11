@@ -332,6 +332,9 @@ class CorePipeline:
             # them all; the switch only decides what a slice returns. An index
             # request wins over a slice, so the switch would be dropped silently.
             raise ValueError("include_subsections applies to a slice only")
+        if any(not value.strip() for value in application_numbers):
+            # An empty name is an empty filter, which would drop every FDA row.
+            raise ValueError("an application number must not be blank")
         raw = self.raw_store.resolve(set_id, source_version)
         xml_bytes = raw.label_path.read_bytes()
         archive_read: dict[str, str] = {}
