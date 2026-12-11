@@ -5,8 +5,6 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-import pytest
-
 from tests.odd_support import SET_ID, fetched_service
 
 
@@ -50,7 +48,6 @@ def _served_check(application, document_id: str):
     return result, next(item for item in result.checks if item.name == "served_read_model")
 
 
-@pytest.mark.xfail(strict=True, reason="#54 K2: served rows are not compared")
 def test_intact_document_passes_the_served_read_model_check(tmp_path: Path) -> None:
     application = fetched_service(tmp_path)
     outcome = application.ingest(SET_ID)
@@ -59,7 +56,6 @@ def test_intact_document_passes_the_served_read_model_check(tmp_path: Path) -> N
     assert check.ok is True
 
 
-@pytest.mark.xfail(strict=True, reason="#54 K2: served rows are not compared")
 def test_deleted_section_row_is_detected(tmp_path: Path) -> None:
     application = fetched_service(tmp_path)
     outcome = application.ingest(SET_ID)
@@ -80,7 +76,6 @@ def test_deleted_section_row_is_detected(tmp_path: Path) -> None:
     assert check.ok is False
 
 
-@pytest.mark.xfail(strict=True, reason="#54 K2: served rows are not compared")
 def test_rewritten_document_title_is_detected(tmp_path: Path) -> None:
     application = fetched_service(tmp_path)
     outcome = application.ingest(SET_ID)
@@ -93,7 +88,6 @@ def test_rewritten_document_title_is_detected(tmp_path: Path) -> None:
     assert "title" in check.message
 
 
-@pytest.mark.xfail(strict=True, reason="#54 K2: served rows are not compared")
 def test_reordered_sections_and_dropped_mapping_are_detected(tmp_path: Path) -> None:
     application = fetched_service(tmp_path)
     outcome = application.ingest(SET_ID)
