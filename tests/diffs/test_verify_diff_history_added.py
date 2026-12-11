@@ -11,8 +11,6 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-import pytest
-
 from tests.odd002_support import temporal_service
 
 
@@ -70,9 +68,6 @@ def test_a_newer_history_snapshot_does_not_change_an_older_diff(tmp_path: Path) 
     assert result.ok, [check.message for check in result.checks if not check.ok]
 
 
-@pytest.mark.xfail(
-    strict=True, reason="K9 review: older version dated from an earlier snapshot at diff time"
-)
 def test_a_diff_whose_newest_snapshot_lacks_the_older_version_still_verifies(
     tmp_path: Path,
 ) -> None:

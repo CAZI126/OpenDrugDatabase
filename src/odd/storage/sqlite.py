@@ -4130,7 +4130,14 @@ class SQLiteRepository:
                         JOIN lineage_history_snapshots lhs
                           ON lhs.id = lhe.history_snapshot_id
                         WHERE lhe.lineage_id = ? AND lhe.source_version = ?
-                          AND (? IS NULL OR lhs.id = ?)
+                          AND (
+                            ? IS NULL
+                            OR (lhs.retrieved_at, lhs.id) <= (
+                              SELECT ref.retrieved_at, ref.id
+                              FROM lineage_history_snapshots ref
+                              WHERE ref.id = ?
+                            )
+                          )
                         ORDER BY lhs.retrieved_at DESC, lhs.id DESC LIMIT 1
                         """,
                         (
