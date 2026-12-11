@@ -19,10 +19,6 @@ from tests.mcp.test_tools import tools
 
 CODE = "34067-9"
 
-CRASH = pytest.mark.xfail(reason="#54 K14: argument types are not checked", strict=True)
-
-
-@CRASH
 @pytest.mark.parametrize(
     ("name", "arguments"),
     [
