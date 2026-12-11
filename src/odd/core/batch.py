@@ -262,7 +262,7 @@ def run_batch(
             # file, a bug) is still this item's failure alone, reported as such.
             item = BatchItem(
                 set_id=entry.set_id.strip(),
-                drug=entry.drug or drug,
+                drug=entry.drug,
                 requested_source_version=entry.source_version,
                 status=ERROR,
                 error_code=UNEXPECTED_FAILURE,
