@@ -23,8 +23,24 @@ from odd.errors import ODDError
 from odd.provenance.canonical import canonical_json_bytes
 
 # Neither success nor absence: the caller must narrow the identity, or the
-# official listing was not observed completely enough to answer.
+# official listing was not observed completely enough to answer. ``extract``
+# also uses it when a section filter matched nothing (#54 K3), so a script can
+# tell "nothing matched" from an error (exit 1).
 _UNRESOLVED_EXIT = 2
+
+
+def _no_section_matched(arguments: argparse.Namespace, payload: dict[str, Any]) -> bool:
+    """True when a section filter was given and no section was returned."""
+
+    if getattr(arguments, "index_only", False):
+        return False
+    codes = [value for value in arguments.section_code if value.strip()]
+    names = [value for value in arguments.section_name if value.strip()]
+    # A slice takes section codes only, so a heading filter is not what emptied it.
+    if not (codes if arguments.slice_only else codes or names):
+        return False
+    block = payload.get("completeness") if arguments.slice_only else payload.get("extraction")
+    return isinstance(block, dict) and block.get("returned_section_count") == 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -327,14 +343,17 @@ def _dispatch(
             application_numbers=tuple(arguments.application_number),
             include_subsections=arguments.include_subsections,
         )
+        # A filter that matched nothing still writes its bundle, which says so;
+        # the command must not call that a success either (#54 K3).
+        unmatched = _no_section_matched(arguments, evidence.payload)
         return (
             {
                 "evidence": evidence.payload,
                 "evidence_path": str(evidence.path),
                 "evidence_status": evidence.status,
-                "status": "extracted",
+                "status": "no_matching_sections" if unmatched else "extracted",
             },
-            0,
+            _UNRESOLVED_EXIT if unmatched else 0,
         )
 
     if arguments.command == "batch":
