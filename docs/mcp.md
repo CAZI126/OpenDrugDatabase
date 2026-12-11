@@ -207,6 +207,12 @@ Re-hashes the preserved raw source, re-resolves every section anchor against it,
 and re-checks source and version consistency. Returns `result` as `VERIFIED` or
 `FAILED`, the individual `checks`, and `failure_reasons`.
 
+`verified_source` says what was checked: `stored_file` when the stored evidence
+bundle was read, or `rebuilt_in_memory` when the bundle was built in memory from
+the preserved bytes (no bundle was stored yet, or an `application_number` was
+named). It is `null` when the request failed before any bundle was read. A stored bundle
+that cannot be read fails; it is not rebuilt.
+
 Naming a `unii` also checks that the label declares that active ingredient, as
 an ingredient substance or an active moiety (`active_ingredient_unii`). A label
 that declares a different ingredient fails; a label that declares no UNII at all
