@@ -358,9 +358,14 @@ CI runs these checks independently on Python 3.12 and never contacts DailyMed.
   request rather than the bytes (the term asked for, the lookup URL, candidate
   selection) are not claimed by verification.
 - In a whole bundle or index, the FDA half (`regulatory_sources`,
-  `regulatory_index`) is still checked row by row only: an added field, a removed or
-  repeated row, or an edited archive detail can verify. Slices are not affected
-  (their FDA half is rebuilt and compared). Tracked as a separate work item.
+  `regulatory_index`) is rebuilt from the one archive it names, for the
+  applications it lists, and compared whole. A bundle does not record what was
+  asked of the FDA archive, so that request is read back from the FDA half itself.
+  Two forgeries therefore still verify: an FDA half emptied completely (it reads
+  as "FDA was not asked for"), and a whole application's source removed (it reads
+  as a request for fewer applications). Whether to record the request is an open
+  decision. An index written before the index recorded its archive path
+  (`archive_raw_path`) no longer verifies; rebuild it.
 - Highlights excerpts (`section/excerpt`) are returned in a section's
   `highlights`, outside its `text` and its hash. Other content outside `<text>`
   (figure captions in `observationMedia`, `subject`) is still not returned; see

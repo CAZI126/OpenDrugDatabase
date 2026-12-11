@@ -730,25 +730,23 @@ class CorePipeline:
 
         Everything the bytes decide must be identical: every passage, in order,
         none missing, none repeated, none added to, and the source, document and
-        extraction blocks. A few fields record the request or lookup instead of
-        the bytes (the term asked for, the lookup URL, the candidate selection,
-        and the FDA half, which has its own row-by-row checks); those are taken
-        from the bundle as given and are not claimed by this check.
+        extraction blocks. The FDA half is rebuilt too, from exactly the archive it
+        names and for exactly the applications it names, and compared whole. A few
+        fields record the request or lookup instead of the bytes (the term asked
+        for, the lookup URL, the candidate selection); those are taken from the
+        bundle as given and are not claimed by this check.
         """
 
         try:
             set_id = str((source.get("official_document_id") or {}).get("value"))
             version = str((source.get("document_version") or {}).get("value"))
             context: tuple[tuple[str, ...], ...]
+            fda = _fda_rebuild_request(payload, is_index)
             if is_index:
                 rebuilt = type(self).extract(
-                    self, set_id, version, index_only=True, offline=True, write=False
+                    self, set_id, version, index_only=True, offline=True, write=False, **fda
                 ).payload
-                context = (
-                    ("document", "requested_term"),
-                    ("regulatory_index",),
-                    ("completeness", "regulatory_index"),
-                )
+                context = (("document", "requested_term"),)
             else:
                 chosen = (payload.get("extraction") or {}).get("section_filter") or {}
                 rebuilt = type(self).extract(
@@ -761,12 +759,12 @@ class CorePipeline:
                     ),
                     offline=True,
                     write=False,
+                    **fda,
                 ).payload
                 context = (
                     ("drug", "requested_term"),
                     ("label_source", "official_lookup_url"),
                     ("selection",),
-                    ("regulatory_sources",),
                 )
             for path in context:
                 given: Any = payload
@@ -1362,6 +1360,45 @@ def _regulatory_payload(
         "publisher": "U.S. Food and Drug Administration",
         "repository": "Drugs@FDA",
     }
+
+
+def _fda_rebuild_request(payload: dict[str, Any], is_index: bool) -> dict[str, Any]:
+    """How to rebuild the FDA half a whole bundle or index carries (#30).
+
+    The bundle does not record what was asked of the FDA archive, so the request
+    is read back from what the FDA half itself names: the one archive it cites
+    and the applications it lists. Rebuilding that request from the preserved
+    bytes then has to reproduce the FDA half exactly. An empty FDA half is
+    rebuilt as no FDA request, so anything left in it fails the comparison.
+    """
+
+    if is_index:
+        part = payload.get("regulatory_index")
+        if not isinstance(part, dict) or not part.get("application_numbers"):
+            return {}
+        raw_path = part.get("archive_raw_path")
+        if not isinstance(raw_path, str) or not raw_path:
+            raise ValueError("the index lists FDA applications but names no FDA archive")
+        named = part.get("application_numbers")
+        numbers = [str(value) for value in named] if isinstance(named, list) else []
+    else:
+        sources = payload.get("regulatory_sources")
+        if not isinstance(sources, list) or not sources:
+            return {}
+        paths = {
+            str(source["archive"].get("raw_path"))
+            if isinstance(source, dict) and isinstance(source.get("archive"), dict)
+            else ""
+            for source in sources
+        }
+        if len(paths) != 1 or "" in paths:
+            raise ValueError("the FDA sources do not all name one preserved FDA archive")
+        raw_path = paths.pop()
+        numbers = [
+            str(source.get("application_number")) for source in sources if isinstance(source, dict)
+        ]
+    wanted = tuple(sorted({number for number in numbers if number != UNKNOWN}))
+    return {"include_drugsfda": True, "archive_raw_path": raw_path, "application_numbers": wanted}
 
 
 def _retrieved_at(snapshot: ArchiveSnapshot) -> tuple[str, str]:
