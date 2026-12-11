@@ -23,7 +23,6 @@ def _written(tmp_path: Path):
     return surface, evidence.path
 
 
-@pytest.mark.xfail(strict=True, reason="#54 K4: verified_source not reported")
 def test_an_intact_stored_bundle_is_verified_from_the_file(tmp_path: Path) -> None:
     surface, _path = _written(tmp_path)
     result = surface.verify_document(ELIQUIS_SET_ID)
@@ -31,7 +30,6 @@ def test_an_intact_stored_bundle_is_verified_from_the_file(tmp_path: Path) -> No
     assert result["verified_source"] == "stored_file"
 
 
-@pytest.mark.xfail(strict=True, reason="#54 K4: damaged bundle replaced by a rebuilt one")
 @pytest.mark.parametrize(
     "damage",
     [
@@ -50,7 +48,6 @@ def test_a_damaged_stored_bundle_is_failed_not_rebuilt(tmp_path: Path, damage) -
     assert result["verified_source"] == "stored_file"
 
 
-@pytest.mark.xfail(strict=True, reason="#54 K4: verified_source not reported")
 def test_with_no_stored_bundle_the_rebuild_is_named_as_such(tmp_path: Path) -> None:
     surface = tools(tmp_path)
     result = surface.verify_document(ELIQUIS_SET_ID)
