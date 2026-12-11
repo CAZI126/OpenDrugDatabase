@@ -3976,7 +3976,20 @@ class SQLiteRepository:
         except sqlite3.Error as exc:
             raise DatabaseFailure(f"SQLite normalized output lookup failed: {exc}") from exc
 
-    def get_stored_document(self, document_id: str) -> StoredDocumentVersion:
+    def get_stored_document(
+        self,
+        document_id: str,
+        *,
+        history_snapshot_id: str | None = None,
+        use_history: bool = True,
+    ) -> StoredDocumentVersion:
+        """Load one stored version for a diff.
+
+        By default the publication date comes from the newest history snapshot.
+        A diff re-check names the snapshot the diff was made with, or turns
+        history off when the diff was made before any history was known.
+        """
+
         document = self.get_document(document_id)
         source = self.get_source_record(document_id)
         normalized = self.get_normalized_bytes(document_id)
@@ -4002,7 +4015,9 @@ class SQLiteRepository:
                 },
             )
         xml_identifiers = extract_section_xml_identifiers(raw_bytes)
-        publication_date, publication_source = self._publication_metadata(document_id)
+        publication_date, publication_source = self._publication_metadata(
+            document_id, history_snapshot_id=history_snapshot_id, use_history=use_history
+        )
         section_values = self.get_sections(document_id)
         sections = tuple(
             StoredSection(
@@ -4084,7 +4099,13 @@ class SQLiteRepository:
             sections=sections,
         )
 
-    def _publication_metadata(self, document_id: str) -> tuple[date | None, str | None]:
+    def _publication_metadata(
+        self,
+        document_id: str,
+        *,
+        history_snapshot_id: str | None = None,
+        use_history: bool = True,
+    ) -> tuple[date | None, str | None]:
         try:
             with self._connect() as connection:
                 row = connection.execute(
@@ -4101,17 +4122,27 @@ class SQLiteRepository:
                 ).fetchone()
                 if row is None:
                     return None, None
-                history_row = connection.execute(
-                    """
-                    SELECT lhe.publication_date
-                    FROM lineage_history_entries lhe
-                    JOIN lineage_history_snapshots lhs
-                      ON lhs.id = lhe.history_snapshot_id
-                    WHERE lhe.lineage_id = ? AND lhe.source_version = ?
-                    ORDER BY lhs.retrieved_at DESC, lhs.id DESC LIMIT 1
-                    """,
-                    (row["lineage_id"], row["source_version"]),
-                ).fetchone()
+                history_row = (
+                    connection.execute(
+                        """
+                        SELECT lhe.publication_date
+                        FROM lineage_history_entries lhe
+                        JOIN lineage_history_snapshots lhs
+                          ON lhs.id = lhe.history_snapshot_id
+                        WHERE lhe.lineage_id = ? AND lhe.source_version = ?
+                          AND (? IS NULL OR lhs.id = ?)
+                        ORDER BY lhs.retrieved_at DESC, lhs.id DESC LIMIT 1
+                        """,
+                        (
+                            row["lineage_id"],
+                            row["source_version"],
+                            history_snapshot_id,
+                            history_snapshot_id,
+                        ),
+                    ).fetchone()
+                    if use_history
+                    else None
+                )
                 if history_row is not None and history_row["publication_date"]:
                     return (
                         date.fromisoformat(str(history_row["publication_date"])),

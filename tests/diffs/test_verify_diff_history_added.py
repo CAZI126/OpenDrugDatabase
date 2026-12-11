@@ -11,14 +11,9 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-import pytest
-
 from tests.odd002_support import temporal_service
 
 
-@pytest.mark.xfail(
-    reason="#54 K9: verify-diff replays history recorded after the diff", strict=True
-)
 def test_a_diff_made_without_history_still_verifies_after_history_arrives(
     tmp_path: Path,
 ) -> None:
@@ -51,3 +46,23 @@ def test_a_diff_made_with_history_still_verifies(tmp_path: Path) -> None:
     made = app.diff_documents(old_id, new_id).diff
     assert made.ordering.history_snapshot_id is not None
     assert app.verify_diff(made.diff_id).ok
+
+
+def test_a_newer_history_snapshot_does_not_change_an_older_diff(tmp_path: Path) -> None:
+    app, old_id, new_id = temporal_service(tmp_path)
+    made = app.diff_documents(old_id, new_id).diff
+    with sqlite3.connect(app.repository.path) as connection:
+        (snapshot,) = connection.execute("SELECT * FROM lineage_history_snapshots").fetchall()
+        entries = connection.execute("SELECT * FROM lineage_history_entries").fetchall()
+        newer_id = "00000000-0000-4000-8000-0000000000ff"
+        connection.execute(
+            "INSERT INTO lineage_history_snapshots VALUES (?,?,?,?,?,?)",
+            (newer_id, snapshot[1], snapshot[2], "2099-01-01T00:00:00Z", "f" * 64, snapshot[5]),
+        )
+        connection.executemany(
+            "INSERT INTO lineage_history_entries VALUES (?,?,?,?,?,?)",
+            [(newer_id, row[1], row[2], "2000-01-01", "Jan 01, 2000", row[5]) for row in entries],
+        )
+
+    result = app.verify_diff(made.diff_id)
+    assert result.ok, [check.message for check in result.checks if not check.ok]
