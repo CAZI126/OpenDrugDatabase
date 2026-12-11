@@ -2,7 +2,8 @@
 
 The bundle or slice is still written, and it still says ``returned_section_count``
 is 0. What changes is the command's own answer: it names the outcome and exits
-non-zero, so a script that only reads the exit code is not told it got sections.
+2 (not 1, which means an error), so a script that only reads the exit code is
+not told it got sections.
 """
 
 from __future__ import annotations
@@ -49,7 +50,7 @@ def test_a_filter_that_matches_nothing_is_not_a_success(
     code, report = run(tmp_path, *extra)
 
     assert report["status"] == "no_matching_sections"
-    assert code != 0
+    assert code == 2, "not 1, which means an error"
     assert Path(report["evidence_path"]).is_file(), "the bundle is still written"
 
 
@@ -60,6 +61,11 @@ def test_a_filter_that_matches_nothing_is_not_a_success(
         ("--section-code", PRESENT_CODE),
         ("--section-code", PRESENT_CODE, "--section-code", ABSENT_CODE),
         ("--slice", "--section-code", PRESENT_CODE),
+        # A slice takes codes only; a heading filter it does not use cannot empty it.
+        ("--slice", "--section-name", "INDICATIONS"),
+        # A blank filter is not a filter that matched nothing.
+        ("--section-code", ""),
+        ("--section-name", " "),
     ],
 )
 def test_a_filter_that_matches_something_is_still_extracted(
