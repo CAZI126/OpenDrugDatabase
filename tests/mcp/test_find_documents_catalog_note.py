@@ -10,8 +10,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
 from odd.catalog import build_document_catalog
 from odd.core.direct import fetch_by_set_id
 from odd.mcp.tools import OddTools
@@ -19,13 +17,7 @@ from tests.core.test_core_pipeline import ELIQUIS_SET_ID, ELIQUIS_XML, pipeline
 
 LATER_SET_ID = "aaaaaaaa-0000-4000-8000-00000000000b"
 
-OVERCLAIM = pytest.mark.xfail(
-    reason="#54 K8: the note and description say every preserved document is listed",
-    strict=True,
-)
 
-
-@OVERCLAIM
 def test_a_document_added_after_the_build_is_not_ruled_out(tmp_path: Path) -> None:
     core = pipeline(tmp_path)
     core.acquire("Eliquis", set_id=ELIQUIS_SET_ID)
@@ -46,7 +38,6 @@ def test_a_document_added_after_the_build_is_not_ruled_out(tmp_path: Path) -> No
     assert "odd catalog build" in note
 
 
-@OVERCLAIM
 def test_the_tool_description_names_the_catalog() -> None:
     from odd.mcp.server import TOOL_DEFINITIONS
 

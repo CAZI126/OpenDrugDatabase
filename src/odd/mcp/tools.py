@@ -73,9 +73,11 @@ _NOT_FOUND_NOTE = (
 )
 
 _NO_SELECTION_NOTE = (
-    "ODD does not choose between documents. Every preserved document whose own "
-    "text matched the query is listed here in storage order; name the set_id you "
-    "want in the next call."
+    "ODD does not choose between documents. Every document in the catalog whose "
+    "own text matched the query is listed here in storage order; name the set_id "
+    "you want in the next call. The catalog lists what was preserved when it was "
+    "built (catalog_built_at) and is not checked for freshness here: a document "
+    "preserved after that is not listed until `odd catalog build` is run again."
 )
 _FIND_NOTE = (
     "Each listed section states at least one term in its own title or own text "
