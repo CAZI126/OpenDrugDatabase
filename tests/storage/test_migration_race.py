@@ -38,9 +38,6 @@ def _install_racing_connect(monkeypatch: pytest.MonkeyPatch, path: Path) -> list
     return events
 
 
-@pytest.mark.xfail(
-    strict=True, reason="K16: migrations are re-applied after another process applied them"
-)
 def test_late_process_skips_migrations_applied_meanwhile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
