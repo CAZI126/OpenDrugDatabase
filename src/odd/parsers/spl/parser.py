@@ -32,6 +32,7 @@ from odd.parsers.spl.mapping import map_section
 from odd.provenance.hashing import sha256_bytes
 from odd.provenance.identifiers import product_id, regulatory_document_id, section_id
 from odd.provenance.section_hash import section_sha256
+from odd.xml_guard import DOCTYPE_REFUSED, parse_xml_without_doctype
 
 SPL_NAMESPACE = "urn:hl7-org:v3"
 Q = f"{{{SPL_NAMESPACE}}}"
@@ -102,15 +103,13 @@ def parse_document_root(
             f"SPL XML exceeds the supported {MAX_XML_BYTES}-byte limit"
         )
     if _FORBIDDEN_DECLARATION.search(xml_bytes):
-        raise UnsupportedDocumentStructure(
-            "SPL XML with a DOCTYPE or entity declaration is unsupported"
-        )
+        raise UnsupportedDocumentStructure(DOCTYPE_REFUSED)
     if expected_raw_sha256 is not None and sha256_bytes(xml_bytes) != expected_raw_sha256:
         raise ProvenanceValidationFailure(
             "parser input bytes do not match SourceIdentity.raw_sha256"
         )
     try:
-        root = ElementTree.fromstring(xml_bytes)
+        root = parse_xml_without_doctype(xml_bytes)
     except ElementTree.ParseError as exc:
         raise MalformedXML(f"malformed SPL XML: {exc}") from exc
     if root.tag != f"{Q}document":

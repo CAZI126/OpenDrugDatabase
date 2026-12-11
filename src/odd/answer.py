@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from xml.etree import ElementTree
 
 from odd.errors import ErrorCategory, ODDError
+from odd.xml_guard import parse_xml_without_doctype
 
 ANSWER_SCHEMA_VERSION = "odd-answer/2.1.0"
 _HL7 = "{urn:hl7-org:v3}"
@@ -192,7 +193,7 @@ def _units_and_media(
 
 
 def parse_label(raw_xml: bytes) -> LabelParts:
-    root = ElementTree.fromstring(raw_xml)
+    root = parse_xml_without_doctype(raw_xml)
     body = _structured_body(root)
     sections = tuple(
         section
@@ -520,7 +521,7 @@ def check_quotes(raw_xml: bytes, quotes: Sequence[str]) -> list[dict[str, object
         raise AnswerIncomplete(
             "the quotes are too long", details={"characters": total, "max": MAX_QUOTE_CHARS}
         )
-    body = _structured_body(ElementTree.fromstring(raw_xml))
+    body = _structured_body(parse_xml_without_doctype(raw_xml))
     placed_units = list(_units_with_titles(body, ""))
     items: list[dict[str, object]] = []
     bad: list[dict[str, object]] = []
