@@ -184,8 +184,16 @@ def _add_selective_options(parser: argparse.ArgumentParser) -> None:
         dest="slice_only",
         action="store_true",
         help=(
-            "return only the named --section-code sections, matched exactly, without "
-            "widening a section to its subsections"
+            "return only the named --section-code sections, matched exactly, never "
+            "widened to their subsections unless --include-subsections is given"
+        ),
+    )
+    parser.add_argument(
+        "--include-subsections",
+        action="store_true",
+        help=(
+            "with --slice only: also return every subsection of each named section, "
+            "in document order, each marked with the named section it came with"
         ),
     )
     parser.add_argument(
@@ -243,6 +251,11 @@ def main(argv: Sequence[str] | None = None, stream: TextIO | None = None) -> int
     if getattr(arguments, "unii", None) is not None and getattr(arguments, "index_only", False):
         # --index-only skips verification, so a UNII check would be silently dropped.
         parser.error("--unii needs verification and cannot be combined with --index-only")
+    if getattr(arguments, "include_subsections", False) and (
+        not getattr(arguments, "slice_only", False) or getattr(arguments, "index_only", False)
+    ):
+        # --index-only wins over --slice, so the switch would be dropped silently.
+        parser.error("--include-subsections applies to --slice only, not --index-only")
     pipeline = CorePipeline(data_root=arguments.data_dir)
     try:
         payload, code = _dispatch(pipeline, arguments)
@@ -312,6 +325,7 @@ def _dispatch(
             index_only=arguments.index_only,
             slice_only=arguments.slice_only,
             application_numbers=tuple(arguments.application_number),
+            include_subsections=arguments.include_subsections,
         )
         return (
             {
@@ -378,6 +392,7 @@ def _dispatch(
         slice_only=arguments.slice_only,
         application_numbers=tuple(arguments.application_number),
         expected_unii=arguments.unii,
+        include_subsections=arguments.include_subsections,
     )
     if run["status"] in {"ambiguous", "unknown"}:
         return run, _UNRESOLVED_EXIT

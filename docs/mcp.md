@@ -136,11 +136,23 @@ Read only the sections you named.
 | `section_locators` | array of string | at least one of the two |
 | `application_number` | string | no |
 | `source_version` | string | only when several versions are preserved |
+| `include_subsections` | boolean, default `false` | no |
 
 Section codes and locators are matched **exactly**. A parent section is never
-widened to its subsections, so `subsections_added_implicitly` is `false` and
-`unexpected_section_codes` is empty. A code the document does not state appears
-in `section_codes_not_found` and is never fabricated.
+widened to its subsections unless `include_subsections` is `true`, so
+`subsections_added_implicitly` is always `false` and `unexpected_section_codes`
+is empty. A code the document does not
+state appears in `section_codes_not_found` and is never fabricated.
+
+With `include_subsections: true`, each named section also comes back with all
+of its subsections, at every level, in document order, and the result carries
+`include_subsections: true`. Each section returned only as a subsection carries
+`returned_as_descendant_of`: the `evidence_locator` of the nearest named section
+above it. Its content is the same as when it is named directly. With the switch
+off (the default) the result is exactly what it was before the switch existed.
+The switch takes only `true` or `false`; any other value, such as the text
+`"false"` or the number `1`, is refused with `BAD_INCLUDE_SUBSECTIONS` rather
+than guessed at.
 
 A section that states no `<code>` is shown in the index as `section_code:
 "UNKNOWN"`. That is not a code: name the section by its `evidence_locator` in

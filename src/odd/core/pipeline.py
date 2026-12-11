@@ -314,6 +314,7 @@ class CorePipeline:
         offline: bool = False,
         write: bool = True,
         archive_raw_path: str | None = None,
+        include_subsections: bool = False,
     ) -> EvidenceResult:
         """Extract from the preserved bytes: the whole document, an index, or a slice.
 
@@ -323,6 +324,14 @@ class CorePipeline:
         behind, for a caller that wants to read the evidence rather than keep it.
         """
 
+        if not isinstance(include_subsections, bool):
+            # "false" is truthy; never guess what a caller meant.
+            raise ValueError("include_subsections must be true or false")
+        if include_subsections and (index_only or not slice_only):
+            # A whole bundle already carries every section, and an index names
+            # them all; the switch only decides what a slice returns. An index
+            # request wins over a slice, so the switch would be dropped silently.
+            raise ValueError("include_subsections applies to a slice only")
         raw = self.raw_store.resolve(set_id, source_version)
         xml_bytes = raw.label_path.read_bytes()
         archive_read: dict[str, str] = {}
@@ -361,6 +370,7 @@ class CorePipeline:
                 regulatory_sources=regulatory,
                 regulatory_archive=archive_read or None,
                 section_payload=section_payload,
+                include_subsections=include_subsections,
             )
             name = f"slice-{slice_fingerprint(piece)}.json"
             path, status = self._keep(raw, piece, name, write=write)
@@ -534,6 +544,7 @@ class CorePipeline:
         slice_only: bool = False,
         application_numbers: tuple[str, ...] = (),
         expected_unii: str | None = None,
+        include_subsections: bool = False,
     ) -> dict[str, Any]:
         """Run the whole path for one drug and return every step's result."""
 
@@ -572,6 +583,7 @@ class CorePipeline:
             index_only=index_only,
             slice_only=slice_only,
             application_numbers=application_numbers,
+            include_subsections=include_subsections,
         )
         if index_only:
             # An index carries no passages and no rows, so there is nothing to walk
@@ -928,6 +940,7 @@ class CorePipeline:
                 offline=True,
                 write=False,
                 archive_raw_path=archive_path,
+                include_subsections=request.get("include_subsections") is True,
             ).payload
         except Exception as exc:  # noqa: BLE001 - any failure to rebuild is a failed check
             checks.append(

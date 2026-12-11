@@ -120,7 +120,8 @@ TOOL_DEFINITIONS: list[types.Tool] = [
         description=(
             "Return only the sections you name, matched exactly by section code or "
             "by evidence locator, with the locator and digests for each. A parent "
-            "section is never widened to its subsections. Name a passage by "
+            "section is never widened to its subsections unless "
+            "include_subsections is true. Name a passage by "
             "section_codes, or by section_locators taken from the index when a "
             "section states no code of its own or several share one; at least one of "
             "the two is required. Supply application_number to also "
@@ -155,6 +156,17 @@ TOOL_DEFINITIONS: list[types.Tool] = [
                 },
                 "application_number": _APPLICATION_NUMBER,
                 "source_version": _SOURCE_VERSION,
+                "include_subsections": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": (
+                        "off unless set. When true, each named section also comes "
+                        "back with all of its subsections, in document order, and "
+                        "each subsection returned that way carries "
+                        "returned_as_descendant_of: the evidence_locator of the "
+                        "named section it came with."
+                    ),
+                },
             },
             "required": ["set_id"],
         },
@@ -280,6 +292,11 @@ def dispatch(tools: OddTools, name: str, arguments: dict[str, Any]) -> dict[str,
                 arguments.get("application_number"),
                 arguments.get("source_version"),
                 [str(locator) for locator in locators],
+                # Absent means off; anything else must be true or false, and the
+                # tool refuses it otherwise rather than read "false" as on.
+                arguments.get("include_subsections", False)
+                if arguments.get("include_subsections") is not None
+                else False,
             )
         if name == "odd_verify_document":
             return tools.verify_document(
