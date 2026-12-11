@@ -180,11 +180,14 @@ cell, not `15`. The section `text` is not changed by this (its digest is compute
 so read numbers next to a footnote from `text_marked` there too.
 
 A footnote reference (`<footnoteRef IDREF="f1"/>`) is shown in `text_marked` as
-`[footnote: f1]` where it sits, or `[footnote]` when it names nothing (`markup_version`
+`[footnote: f1]` where it sits, or `[footnote]` when it names nothing or names something
+that is not a plain XML name (`markup_version`
 `odd-markup/1.2.0`, audit D1 in odd-tracker #54); before, it left no trace and
 `1<footnoteRef/>5` read `15` there. A table cell also lists the footnotes it refers to in
-`footnote_refs` (`odd-section-tables/1.4.0`), beside `footnote_ids`, which lists the
-footnotes written inside the cell. A slice written before these versions is reported as
+`footnote_refs` (`odd-section-tables/1.4.0`), as stated in the source, beside
+`footnote_ids`, which lists the footnotes written inside the cell. A reference inside a
+footnote's own body is not counted for the cell. Highlights `text_marked` shows references
+the same way. A slice written before these versions is reported as
 `unverifiable_version`; rebuild it to verify it.
 
 Supplying `application_number` also returns the Drugs@FDA record under

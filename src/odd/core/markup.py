@@ -11,7 +11,8 @@ a small, unambiguous markup (odd-markup/1.0.0):
     "- " or "1. " at the start of a line: list item (indented 2 spaces per level)
     [table: N]  a table of this section (see the section's `tables`)
     [footnote: ID] / [footnote: ID: ...]  a footnote mark / an out-of-table footnote
-    [footnote: IDREF] / [footnote]  a footnote reference (odd-markup/1.2.0)
+    [footnote: IDREF] / [footnote]  a footnote reference (odd-markup/1.2.0); the
+                                    IDREF is written only when it is a plain name
     [image: X]  an image (X = referencedObject)
 
 Source characters that the markup uses (\\ ^ _ { } [ ]) are escaped with a
@@ -38,6 +39,8 @@ _WS = re.compile(r"\s+")
 _INDENT = "\x00"
 _BULLET = "\x01"
 _LEAD = re.compile(r"^(- |[0-9]+\. )")
+# An XML name without a colon: the only IDREF text_marked writes out (audit D1).
+_REF_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.\-]*")
 
 
 def _local(tag: object) -> str:
@@ -146,9 +149,12 @@ def render_marked(
             return f"[footnote: {ident}: " + content(node, depth) + "]"
         if name == "footnoteRef":
             # A reference is a footnote mark as much as an in-table footnote is;
-            # dropping it joined "1" and "5" into "15" (audit D1).
-            target = (node.attrib.get("IDREF") or "").strip()
-            return f"[footnote: {target}]" if target else "[footnote]"
+            # dropping it joined "1" and "5" into "15" (audit D1). Its target is
+            # written only when it is a plain XML name: anything else (a colon, a
+            # bracket, a line break) could read as other markup, so the mark then
+            # stays without it; the cell's footnote_refs keep the value as stated.
+            target = node.attrib.get("IDREF") or ""
+            return f"[footnote: {target}]" if _REF_NAME.fullmatch(target) else "[footnote]"
         if name == "renderMultiMedia":
             ref = node.attrib.get("referencedObject")
             return f"[image: {ref}]" if ref is not None else "[image]"

@@ -118,3 +118,37 @@ def test_a_cell_lists_the_footnotes_it_refers_to() -> None:
 def test_the_versions_say_the_output_changed() -> None:
     assert MARKUP_VERSION == "odd-markup/1.2.0"
     assert TABLES_SCHEMA_VERSION == "odd-section-tables/1.4.0"
+
+
+def test_a_reference_that_is_not_a_plain_name_keeps_only_the_mark() -> None:
+    """Review of D1: an IDREF written out raw could read as other markup."""
+
+    # Would read exactly like the out-of-table footnote "a" whose body is "b".
+    assert _marked('1<footnoteRef IDREF="a: b"/>5') == "1[footnote]5"
+    assert _marked('1<footnoteRef IDREF="x]y"/>5') == "1[footnote]5"
+    assert _marked('1<footnoteRef IDREF="x\\y"/>5') == "1[footnote]5"
+    # The made-up name of an unnamed footnote must not be claimable by a reference.
+    assert _marked('1<footnoteRef IDREF="fn:1"/>5') == "1[footnote]5"
+    assert _marked('1<footnoteRef IDREF="a&#10;- b"/>5') == "1[footnote]5"
+    assert _marked('1<footnoteRef IDREF="Ft-1.a_b"/>5') == "1[footnote: Ft-1.a_b]5"
+
+
+def test_a_cell_keeps_the_stated_reference_and_not_one_inside_a_footnote() -> None:
+    layout = _layout(
+        "<table><tbody><tr>"
+        '<td>A<footnote ID="f1">see<footnoteRef IDREF="f2"/></footnote></td>'
+        '<td>1<footnoteRef IDREF="a: b"/>5</td>'
+        "<td>x<table><tbody><tr><td>9<footnoteRef IDREF=\"f3\"/></td></tr></tbody></table></td>"
+        "</tr></tbody></table>"
+    )
+    outer = layout["tables"][0]["rows"][0]["cells"]
+    # The reference in f1's body belongs to f1, not to the cell.
+    assert outer[0]["footnote_refs"] == []
+    assert outer[0]["footnote_ids"] == ["f1"]
+    # As stated, even when text_marked cannot write it out.
+    assert outer[1]["footnote_refs"] == ["a: b"]
+    assert outer[1]["text_marked"] == "1[footnote]5"
+    # A nested table's reference belongs to the nested table's cell.
+    assert outer[2]["footnote_refs"] == []
+    inner = layout["tables"][1]["rows"][0]["cells"]
+    assert inner[0]["footnote_refs"] == ["f3"]
