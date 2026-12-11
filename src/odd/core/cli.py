@@ -256,6 +256,9 @@ def main(argv: Sequence[str] | None = None, stream: TextIO | None = None) -> int
     ):
         # --index-only wins over --slice, so the switch would be dropped silently.
         parser.error("--include-subsections applies to --slice only, not --index-only")
+    if any(not value.strip() for value in getattr(arguments, "application_number", [])):
+        # A blank filter matches nothing and would drop every FDA row.
+        parser.error("--application-number must not be blank")
     pipeline = CorePipeline(data_root=arguments.data_dir)
     try:
         payload, code = _dispatch(pipeline, arguments)
