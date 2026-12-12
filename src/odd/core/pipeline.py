@@ -28,6 +28,7 @@ from xml.etree import ElementTree
 from odd.connectors.dailymed.client import DailyMedConnector
 from odd.constants import CORE_EVIDENCE_SCHEMA_VERSION, CORE_NO_SELECTION_RULE_VERSION
 from odd.core.drugsfda import (
+    DRUGSFDA_RECORD_VERSION,
     ApplicationReference,
     ArchiveSnapshot,
     DrugsFdaStore,
@@ -1000,14 +1001,31 @@ class CorePipeline:
         if sources is None:
             sources = payload.get("regulatory_evidence")
         if not isinstance(sources, list) or not sources:
+            index = payload.get("regulatory_index")
+            if isinstance(index, dict) and index.get("application_numbers"):
+                # An index carries counts of the rows an FDA record cites, not the
+                # record itself, so only its version is checked here.
+                current = index.get("record_version") == DRUGSFDA_RECORD_VERSION
+                return [
+                    Check(
+                        "regulatory_record_version",
+                        current,
+                        f"the FDA counts were written as {DRUGSFDA_RECORD_VERSION}"
+                        if current
+                        else "unverifiable_version: the FDA counts were written before "
+                        f"{DRUGSFDA_RECORD_VERSION}; rebuild the index to verify it",
+                    )
+                ], []
             return [], []
         checks: list[Check] = []
         failures: list[dict[str, Any]] = []
-        archives_ok = rows_ok = links_ok = 0
+        archives_ok = rows_ok = links_ok = stale = 0
         for index, source in enumerate(sources):
             if not isinstance(source, dict):
                 failures.append({"index": index, "reason": "regulatory source is not an object"})
                 continue
+            if source.get("record_version") != DRUGSFDA_RECORD_VERSION:
+                stale += 1
             archive = source.get("archive")
             if not isinstance(archive, dict):
                 failures.append({"index": index, "reason": "regulatory source carries no archive"})
@@ -1035,6 +1053,16 @@ class CorePipeline:
                 links_ok += 1
             else:
                 failures.append(link_failure)
+        checks.append(
+            Check(
+                "regulatory_record_version",
+                not stale,
+                f"every FDA record was written as {DRUGSFDA_RECORD_VERSION}"
+                if not stale
+                else f"unverifiable_version: {stale} FDA record(s) were written before "
+                f"{DRUGSFDA_RECORD_VERSION}; rebuild to verify them",
+            )
+        )
         checks.append(
             Check(
                 "regulatory_archive_sha256",
@@ -1370,6 +1398,7 @@ def _regulatory_payload(
         "archive": archive,
         "authority": "FDA",
         "fda_record": facts,
+        "record_version": DRUGSFDA_RECORD_VERSION,
         "link": {
             "diagnostic": diagnostic,
             "fda_evidence": {"rows": list(fda_rows)},
