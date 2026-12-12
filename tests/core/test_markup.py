@@ -117,7 +117,9 @@ def test_a_cell_lists_the_footnotes_it_refers_to() -> None:
 
 def test_the_versions_say_the_output_changed() -> None:
     assert MARKUP_VERSION == "odd-markup/1.2.0"
-    assert TABLES_SCHEMA_VERSION == "odd-section-tables/1.4.0"
+    # 1.4.0 added footnote_refs (D1); a later change may raise it again (D2: 1.5.0).
+    major, minor, _ = (int(n) for n in TABLES_SCHEMA_VERSION.rsplit("/", 1)[1].split("."))
+    assert (major, minor) >= (1, 4)
 
 
 def test_a_reference_that_is_not_a_plain_name_keeps_only_the_mark() -> None:

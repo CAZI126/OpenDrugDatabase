@@ -382,9 +382,10 @@ CI runs these checks independently on Python 3.12 and never contacts DailyMed.
   archive path (`archive_raw_path`), or if the archive it names is no longer
   preserved; rebuild it.
 - Highlights excerpts (`section/excerpt`) are returned in a section's
-  `highlights`, outside its `text` and its hash. Other content outside `<text>`
-  (figure captions in `observationMedia`, `subject`) is still not returned; see
-  the tracker item on Highlights.
+  `highlights`, outside its `text` and its hash. Figure captions
+  (`observationMedia`) are returned in a section's `images`, beside the
+  `[image: ...]` marks they belong to, also outside `text` and its hash (audit
+  D2). `subject` is still not returned; see the tracker item on Highlights.
 
 - The parser supports the reviewed common HL7 v3 SPL structures. Multiple `structuredBody`
   elements, DTD/entity declarations, unsupported date forms, archives without exactly one SPL XML

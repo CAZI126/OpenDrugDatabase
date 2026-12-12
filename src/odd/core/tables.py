@@ -25,12 +25,14 @@ from odd.errors import ProvenanceValidationFailure
 __all__ = [
     "TABLES_SCHEMA_VERSION",
     "footnote_ids",
+    "media_by_id",
     "section_highlights",
+    "section_images",
     "section_layout",
     "section_tables",
 ]
 
-TABLES_SCHEMA_VERSION = "odd-section-tables/1.4.0"
+TABLES_SCHEMA_VERSION = "odd-section-tables/1.5.0"
 
 _WS = re.compile(r"\s+")
 _PARTS = ("thead", "tbody", "tfoot")
@@ -324,6 +326,101 @@ def section_highlights(
         for excerpt in section
         if _local(excerpt.tag) == "excerpt"
     ]
+
+
+def media_by_id(root: ElementTree.Element) -> dict[str, list[ElementTree.Element]]:
+    """Every ``<observationMedia>`` of the document, by its stated ``ID``.
+
+    A list, so that two figures sharing one ID stay visible as two and neither
+    is picked.
+    """
+
+    found: dict[str, list[ElementTree.Element]] = {}
+    for element in root.iter():
+        if _local(element.tag) == "observationMedia" and "ID" in element.attrib:
+            found.setdefault(element.attrib["ID"], []).append(element)
+    return found
+
+
+def _own_content(section: ElementTree.Element) -> list[ElementTree.Element]:
+    """The section's ``<excerpt>`` and ``<text>`` children, in document order.
+
+    Child sections sit in ``<component>``, outside both, so their content is not
+    included: it belongs to them.
+    """
+
+    return [part for part in section if _local(part.tag) in ("excerpt", "text")]
+
+
+def section_images(
+    section: ElementTree.Element,
+    *,
+    locators: dict[ElementTree.Element, str],
+    names: dict[ElementTree.Element, str],
+    media: dict[str, list[ElementTree.Element]],
+) -> list[dict[str, Any]]:
+    """Each image the section's own content shows, with the figure's caption.
+
+    One entry per ``<renderMultiMedia>`` under the section's own ``<text>`` and
+    Highlights ``<excerpt>``, in document order, so the n-th entry is the n-th
+    ``[image: ...]`` mark. The figure's caption is the ``<text>`` of the
+    ``<observationMedia>`` the mark names, wherever in the document that sits; it
+    is outside the section's ``<text>``, so ``text`` and the section hash never
+    contain it. Nothing is guessed: a mark that names no figure is
+    ``not_found`` and a name shared by two figures is ``ambiguous``; both carry
+    no caption.
+    """
+
+    def no_table(_node: ElementTree.Element) -> int | None:
+        return None  # a table inside a caption is rendered in place, not indexed
+
+    def not_in_table(_node: ElementTree.Element) -> bool:
+        return False
+
+    images: list[dict[str, Any]] = []
+    for part in _own_content(section):
+        for mark in part.iter():
+            if _local(mark.tag) != "renderMultiMedia":
+                continue
+            ref = mark.attrib.get("referencedObject")
+            matches = media.get(ref, []) if ref is not None else []
+            if len(matches) == 1:
+                status = "found"
+            elif matches:
+                status = "ambiguous"
+            else:
+                status = "not_found"
+            entry: dict[str, Any] = {
+                "referenced_object": ref,
+                "status": status,
+                "xml_locator": None,
+                "caption": None,
+                "caption_marked": None,
+                "file": None,
+            }
+            if len(matches) == 1:
+                figure = matches[0]
+                caption = next((c for c in figure if _local(c.tag) == "text"), None)
+                reference = next(
+                    (e for e in figure.iter() if _local(e.tag) == "reference"), None
+                )
+                entry["xml_locator"] = locators[figure]
+                entry["caption"] = (
+                    "" if caption is None else plain_text(caption, drop_footnotes=False)
+                )
+                entry["caption_marked"] = (
+                    ""
+                    if caption is None
+                    else render_marked(
+                        caption,
+                        footnote_id=lambda n: names[n],
+                        table_index=no_table,
+                        in_table=not_in_table,
+                    )
+                )
+                entry["file"] = None if reference is None else reference.attrib.get("value")
+            images.append(entry)
+    return images
 
 
 def section_tables(

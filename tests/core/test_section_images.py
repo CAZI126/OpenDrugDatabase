@@ -14,8 +14,6 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
 
-import pytest
-
 from odd.core import tables
 from odd.parsers.spl.parser import build_locator_map, parse_document_root
 from tests.repro.test_gold_v2_weaknesses import _tools, _whole_document
@@ -25,10 +23,6 @@ V30_XML = (
     / "fixtures" / "dailymed" / "history" / "apixaban_eliquis_v30.xml"
 )
 HL7 = "{urn:hl7-org:v3}"
-
-XFAIL = pytest.mark.xfail(
-    strict=True, reason="audit D2: a figure's caption is not returned with its section"
-)
 
 
 def _captions(xml: bytes) -> dict[str, str]:
@@ -41,7 +35,6 @@ def _captions(xml: bytes) -> dict[str, str]:
     return found
 
 
-@XFAIL
 def test_every_image_a_section_shows_comes_with_its_caption(tmp_path: Path) -> None:
     xml = V30_XML.read_bytes()
     captions = _captions(xml)
@@ -83,7 +76,6 @@ def _media(ident: str, caption: str) -> str:
     )
 
 
-@XFAIL
 def test_an_image_names_what_it_found_and_never_guesses() -> None:
     images = _images(
         "<section><text><paragraph>"
@@ -109,7 +101,6 @@ def test_an_image_names_what_it_found_and_never_guesses() -> None:
         assert missing["xml_locator"] is None
 
 
-@XFAIL
 def test_a_section_lists_its_own_images_and_not_its_childrens() -> None:
     images = _images(
         "<section>"
@@ -125,6 +116,5 @@ def test_a_section_lists_its_own_images_and_not_its_childrens() -> None:
     assert [i["referenced_object"] for i in images] == ["hl", "cell"]
 
 
-@XFAIL
 def test_the_version_says_the_output_changed() -> None:
     assert tables.TABLES_SCHEMA_VERSION == "odd-section-tables/1.5.0"

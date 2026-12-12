@@ -439,6 +439,7 @@ class OddTools:
                     # separates cells; read rows from `tables` (Gold V1 S1-09).
                     "text_flattens_tables": bool(item.get("tables")),
                     "highlights": item.get("highlights", []),
+                    "images": item.get("images", []),
                     "evidence": item["evidence"],
                     **(
                         {"returned_as_descendant_of": item["returned_as_descendant_of"]}
