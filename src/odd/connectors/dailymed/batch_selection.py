@@ -122,7 +122,7 @@ def classify_and_select_candidates(
             metadata_sha256,
             deterministic_index,
         )
-        duplicate_key = (candidate.set_id.casefold(), candidate.source_version)
+        duplicate_key = (candidate.set_id.strip().casefold(), candidate.source_version)
         duplicate_of = seen_sources.get(duplicate_key)
         classified = _classify_candidate(
             candidate,
@@ -262,18 +262,27 @@ def classify_and_select_candidates(
     # per set_id, so they only break ties inside one label (audit D8).
     best_class = max(_selection_score(item)[0] for item in acceptable)
     top = [item for item in acceptable if _selection_score(item)[0] == best_class]
-    cross_label = len({_label_key(item) for item in top}) > 1
-    if cross_label:
-        winners = top
-    else:
-        best_score = max(_selection_score(item) for item in top)
-        winners = [item for item in top if _selection_score(item) == best_score]
+    labels: dict[str, list[CandidateEvidence]] = {}
+    for item in top:
+        labels.setdefault(_label_key(item), []).append(item)
+    # Each label offers its own best version; older versions of a label are
+    # not part of the tie between labels.
+    winners: list[CandidateEvidence] = []
+    for members in labels.values():
+        best_score = max(_selection_score(item) for item in members)
+        winners.extend(item for item in members if _selection_score(item) == best_score)
+    cross_label = len(labels) > 1
     if len(winners) != 1:
-        winner_ids = {item.set_id.casefold() for item in winners if item.set_id}
         status = (
             SelectionStatus.MULTIPLE_EQUIVALENT_CANDIDATES
-            if len(winner_ids) > 1
+            if cross_label
             else SelectionStatus.AMBIGUOUS_REQUIRES_REVIEW
+        )
+        candidate_reason = (
+            "top-ranked candidate from a different set_id than another; "
+            "a reviewer chooses the validation label"
+            if cross_label
+            else "equal top-ranked candidate requires manual review"
         )
         ambiguous_ids = {item.candidate_id for item in winners}
         evidence = [
@@ -282,10 +291,7 @@ def classify_and_select_candidates(
                 classifications=_ordered_classifications(
                     (*item.classifications, CandidateClassification.AMBIGUOUS)
                 ),
-                rejection_reasons=(
-                    *item.rejection_reasons,
-                    "equal top-ranked candidate requires manual review",
-                ),
+                rejection_reasons=(*item.rejection_reasons, candidate_reason),
             )
             if item.candidate_id in ambiguous_ids
             else item
@@ -488,9 +494,10 @@ def _classify_candidate(
 
 
 def _label_key(candidate: CandidateEvidence) -> str:
-    """One label: its set_id, or the candidate itself when no set_id is known."""
+    """One label: its set_id (spaces and case ignored), or the candidate itself without one."""
 
-    return candidate.set_id.casefold() if candidate.set_id else candidate.candidate_id
+    set_id = candidate.set_id.strip().casefold() if candidate.set_id else ""
+    return set_id or candidate.candidate_id
 
 
 def _selection_score(candidate: CandidateEvidence) -> tuple[int, int, int]:

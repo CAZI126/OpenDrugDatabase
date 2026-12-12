@@ -9,21 +9,14 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-import pytest
-
 from odd.connectors.dailymed import batch_selection
 from odd.connectors.dailymed.batch_selection import classify_and_select_candidates
 from odd.constants import BATCH_SELECTION_RULE_VERSION
-from odd.models import CandidateLookup, DailyMedCandidate, SelectionStatus
+from odd.models import CandidateClassification, CandidateLookup, DailyMedCandidate, SelectionStatus
 from odd.provenance.canonical import canonical_json_bytes
 from odd.utilization import ingredient_identity, load_utilization_list
 from tests.connectors.test_dailymed_batch_selection import _selection
 from tests.odd_support import FixedClock
-
-XFAIL = pytest.mark.xfail(
-    strict=True,
-    reason="audit D8 review: set_id edge cases are not handled yet",
-)
 
 OTHER_LABEL = "22222222-2222-4222-8222-222222222221"
 LABEL = "22222222-2222-4222-8222-222222222222"
@@ -159,7 +152,6 @@ def _lookup(rows: list[tuple[str, str]]) -> CandidateLookup:
     )
 
 
-@XFAIL
 def test_candidates_without_a_set_id_are_reported_as_different_labels() -> None:
     decision = _decide(_lookup([("", "3"), ("", "4")]))
 
@@ -168,7 +160,6 @@ def test_candidates_without_a_set_id_are_reported_as_different_labels() -> None:
     assert "different set_ids" in decision.selection_reason
 
 
-@XFAIL
 def test_spaces_around_a_set_id_do_not_split_one_label() -> None:
     decision = _decide(_lookup([(LABEL + " ", "3"), (LABEL, "4")]))
 
@@ -176,25 +167,21 @@ def test_spaces_around_a_set_id_do_not_split_one_label() -> None:
     assert decision.selected_source_version == "4"
 
 
-@XFAIL
 def test_only_the_newest_version_of_each_label_goes_to_review() -> None:
     decision = _decide(_lookup([(LABEL, "1"), (LABEL, "2"), (OTHER_LABEL, "1")]))
 
     assert decision.selection_status is SelectionStatus.MULTIPLE_EQUIVALENT_CANDIDATES
     assert decision.selection_reason.startswith("2 top-ranked candidates")
-    flagged = {
-        (item.set_id, item.source_version)
+    flagged = [
+        item
         for item in decision.candidates
-        if any("manual review" in reason for reason in item.rejection_reasons)
+        if CandidateClassification.AMBIGUOUS in item.classifications
+    ]
+    assert {(item.set_id, item.source_version) for item in flagged} == {
+        (LABEL, "2"),
+        (OTHER_LABEL, "1"),
     }
-    assert flagged == {(LABEL, "2"), (OTHER_LABEL, "1")}
-    reasons = {
-        reason
-        for item in decision.candidates
-        for reason in item.rejection_reasons
-        if "manual review" in reason
-    }
-    assert reasons == {
+    assert {item.rejection_reasons[-1] for item in flagged} == {
         "top-ranked candidate from a different set_id than another; "
         "a reviewer chooses the validation label"
     }
