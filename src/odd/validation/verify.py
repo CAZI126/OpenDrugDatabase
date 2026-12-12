@@ -56,7 +56,7 @@ class Verifier:
         )
 
         raw_bytes: bytes | None = None
-        raw_path = Path(str(source["raw_path"]))
+        raw_path = self.repository.locate_raw_file(source, "raw_path")
         try:
             raw_bytes = raw_path.read_bytes()
             actual_hash = sha256_bytes(raw_bytes)
@@ -66,12 +66,16 @@ class Verifier:
                 if raw_ok
                 else f"raw SHA-256 mismatch: expected {source['raw_sha256']}, got {actual_hash}"
             )
+            if str(raw_path) != str(source["raw_path"]):
+                raw_message += f" (read from {raw_path}; stored path {source['raw_path']})"
         except OSError as exc:
             raw_ok = False
             raw_message = f"raw source could not be read: {exc}"
         checks.append(VerificationCheck("raw_sha256", raw_ok, raw_message))
 
-        metadata_ok, metadata_message = _verify_metadata(source)
+        metadata_ok, metadata_message = _verify_metadata(
+            source, self.repository.locate_raw_file(source, "metadata_path")
+        )
         checks.append(VerificationCheck("raw_metadata", metadata_ok, metadata_message))
 
         try:
@@ -181,9 +185,9 @@ class Verifier:
         )
 
 
-def _verify_metadata(source: dict[str, Any]) -> tuple[bool, str]:
+def _verify_metadata(source: dict[str, Any], metadata_path: Path) -> tuple[bool, str]:
     try:
-        payload = json.loads(Path(str(source["metadata_path"])).read_bytes())
+        payload = json.loads(metadata_path.read_bytes())
         identity = payload["source_identity"]
         expected = {
             "authority": source["authority"],

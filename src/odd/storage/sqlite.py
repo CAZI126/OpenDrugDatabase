@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, date, datetime
@@ -897,8 +897,29 @@ MIGRATION_5_STATEMENTS = (
 class SQLiteRepository:
     """Narrow repository with explicit transactions and read models."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, raw_root: Path | None = None) -> None:
         self.path = path.resolve()
+        # Where preserved raw files live now. Read before the stored absolute
+        # path, so a moved data folder still verifies (D7).
+        self.raw_root = raw_root.resolve() if raw_root is not None else None
+
+    def locate_raw_file(self, source: Mapping[str, Any], column: str) -> Path:
+        """Return the path to read for a stored raw file column.
+
+        The stored value is never rewritten. For a DailyMed raw file, the same
+        file under the current raw store is read when it is there, and the
+        stored path otherwise (audit D7). A repository built without
+        ``raw_root`` reads only the stored path, as before.
+        """
+
+        stored = str(source[column])
+        if self.raw_root is None or source.get("provider") != "DailyMed":
+            return Path(stored)
+        from odd.provenance.raw_store import RawStore
+
+        return RawStore(self.raw_root).locate(
+            stored, str(source["source_document_id"]), str(source["source_version"])
+        )
 
     def initialize_schema(self) -> None:
         try:
@@ -3984,7 +4005,7 @@ class SQLiteRepository:
             raise SourceNotFound(
                 "normalized document was not found", details={"document_id": document_id}
             )
-        raw_path = Path(str(source["raw_path"]))
+        raw_path = self.locate_raw_file(source, "raw_path")
         try:
             raw_bytes = raw_path.read_bytes()
         except OSError as exc:
@@ -4063,7 +4084,9 @@ class SQLiteRepository:
             publication_date_source=publication_source,
             retrieved_at=_parse_datetime(str(source["retrieved_at"])),
             raw_sha256=str(source["raw_sha256"]),
-            raw_path=str(raw_path),
+            # The recorded path, as in ingestion_metadata, even when the file was
+            # found under a moved data folder (audit D7).
+            raw_path=str(source["raw_path"]),
             parser_version=str(document["parser_version"]),
             schema_version=str(document["schema_version"]),
             mapping_version=str(document["mapping_version"]),
