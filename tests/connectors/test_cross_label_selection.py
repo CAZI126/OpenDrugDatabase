@@ -192,3 +192,17 @@ def test_the_reason_does_not_depend_on_response_order() -> None:
     second = _decide(_metformin_lookup(same_label=False, reverse=True))
 
     assert first.selection_reason == second.selection_reason
+
+
+def test_a_tie_inside_one_label_still_asks_for_review() -> None:
+    decision = _decide(_lookup([(LABEL, "04"), (LABEL, "4")]))
+
+    assert decision.selection_status is SelectionStatus.AMBIGUOUS_REQUIRES_REVIEW
+    assert "remained equal" in decision.selection_reason
+
+
+def test_a_spaced_spelling_of_one_set_id_is_not_selected_by_sort_order() -> None:
+    decision = _decide(_lookup([(" " + LABEL.upper() + " ", "4"), (LABEL, "4")]))
+
+    assert decision.selection_status is SelectionStatus.AMBIGUOUS_REQUIRES_REVIEW
+    assert decision.selected_set_id is None

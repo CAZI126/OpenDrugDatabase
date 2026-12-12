@@ -122,7 +122,7 @@ def classify_and_select_candidates(
             metadata_sha256,
             deterministic_index,
         )
-        duplicate_key = (candidate.set_id.strip().casefold(), candidate.source_version)
+        duplicate_key = (candidate.set_id.casefold(), candidate.source_version)
         duplicate_of = seen_sources.get(duplicate_key)
         classified = _classify_candidate(
             candidate,

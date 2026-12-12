@@ -141,9 +141,10 @@ state. The `dailymed-top10-validation-selection/3.0.0` policy requires explicit 
 prescription, single-ingredient metadata; excludes combinations, repackaged, archived, non-human,
 OTC, incomplete, and unsupported candidates; then prefers exact name. DailyMed numbers source
 versions per `set_id`, so higher numeric source version and later publication date only break
-ties inside one label; when the top candidates come from different `set_id`s, the selection is
-`MULTIPLE_EQUIVALENT_CANDIDATES` and requires manual review (2.0.0 compared version numbers across
-labels). Candidates still tied on authoritative fields require manual review—response order and
+ties inside one label; each label is represented by its best version, and when the top
+candidates come from different labels (a candidate without a `set_id` counts as its own label),
+the selection is `MULTIPLE_EQUIVALENT_CANDIDATES` and requires manual review (2.0.0 compared
+version numbers across labels). Candidates still tied on authoritative fields require manual review—response order and
 lexical `set_id` never manufacture a winner. One selected label is only
 one deterministic validation label; it does not represent every formulation, route, manufacturer,
 or product for that ingredient.
