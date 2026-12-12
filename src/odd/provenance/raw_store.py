@@ -273,15 +273,14 @@ class RawStore:
         data folder is moved, or the database is opened on another machine,
         that path points at the old place. The stored value is kept as it is;
         this returns the same file under this store's root when it is there,
-        and the stored path otherwise. Only ``label.xml`` and ``metadata.json``
-        are looked up, and only in the identity's own directory. Callers still
-        check the SHA-256 or the metadata identity, so a wrong file is reported
-        as before (audit D7).
+        and the stored path otherwise. The current root comes first, so a copy
+        left in the old place is not read in place of the folder being used.
+        Only ``label.xml`` and ``metadata.json`` are looked up, and only in the
+        identity's own directory. Callers still check the SHA-256 or the
+        metadata identity, so a wrong file is reported as before (audit D7).
         """
 
         stored = Path(stored_path)
-        if stored.is_file():
-            return stored
         name = re.split(r"[\\/]", stored_path)[-1]
         if name not in _LOCATABLE_NAMES:
             return stored

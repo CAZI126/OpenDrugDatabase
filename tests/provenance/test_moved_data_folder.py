@@ -32,9 +32,6 @@ def _move(tmp_path: Path):
     )
 
 
-XFAIL = pytest.mark.xfail(reason="audit D7 review: gaps found by an independent review", strict=True)
-
-
 def _stored_paths(database: Path) -> list[tuple[str, str]]:
     with sqlite3.connect(database) as connection:
         return connection.execute(
@@ -150,7 +147,6 @@ def _copy(tmp_path: Path):
     ), copied
 
 
-@XFAIL
 def test_a_copy_left_in_the_old_place_is_not_read_instead(tmp_path: Path) -> None:
     """Verify reads the folder being used, not an old copy the database points at."""
 
@@ -168,7 +164,6 @@ def test_a_copy_left_in_the_old_place_is_not_read_instead(tmp_path: Path) -> Non
     assert str(in_copy) in check.message
 
 
-@XFAIL
 def test_verify_names_the_path_it_read_after_a_move(moved) -> None:
     application, document_id, before, tmp_path = moved
 
@@ -176,10 +171,9 @@ def test_verify_names_the_path_it_read_after_a_move(moved) -> None:
 
     new_label = tmp_path / "moved" / Path(before[0][0]).relative_to(tmp_path)
     assert str(new_label) in check.message
-    assert before[0][0] in check.message  # stored path named
+    assert before[0][0] in check.message
 
 
-@XFAIL
 def test_a_diff_keeps_the_stored_raw_path_in_its_metadata(tmp_path: Path) -> None:
     _application, old_id, new_id = temporal_service(tmp_path)
     stored = dict(_stored_paths_by_id(tmp_path / "odd.sqlite3"))

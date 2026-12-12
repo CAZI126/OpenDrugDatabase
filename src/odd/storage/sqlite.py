@@ -906,9 +906,10 @@ class SQLiteRepository:
     def locate_raw_file(self, source: Mapping[str, Any], column: str) -> Path:
         """Return the path to read for a stored raw file column.
 
-        The stored value is never rewritten. If it no longer exists and the
-        source is a DailyMed raw file, the same file is looked up under the
-        current raw store (audit D7).
+        The stored value is never rewritten. For a DailyMed raw file, the same
+        file under the current raw store is read when it is there, and the
+        stored path otherwise (audit D7). A repository built without
+        ``raw_root`` reads only the stored path, as before.
         """
 
         stored = str(source[column])
@@ -4083,7 +4084,9 @@ class SQLiteRepository:
             publication_date_source=publication_source,
             retrieved_at=_parse_datetime(str(source["retrieved_at"])),
             raw_sha256=str(source["raw_sha256"]),
-            raw_path=str(raw_path),
+            # The recorded path, as in ingestion_metadata, even when the file was
+            # found under a moved data folder (audit D7).
+            raw_path=str(source["raw_path"]),
             parser_version=str(document["parser_version"]),
             schema_version=str(document["schema_version"]),
             mapping_version=str(document["mapping_version"]),

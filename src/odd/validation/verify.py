@@ -66,6 +66,8 @@ class Verifier:
                 if raw_ok
                 else f"raw SHA-256 mismatch: expected {source['raw_sha256']}, got {actual_hash}"
             )
+            if str(raw_path) != str(source["raw_path"]):
+                raw_message += f" (read from {raw_path}; stored path {source['raw_path']})"
         except OSError as exc:
             raw_ok = False
             raw_message = f"raw source could not be read: {exc}"
