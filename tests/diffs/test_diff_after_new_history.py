@@ -24,11 +24,6 @@ from odd.cli.main import run_cli
 from odd.models import DailyMedHistory
 from tests.odd002_support import SET_ID, temporal_service
 
-XFAIL = pytest.mark.xfail(
-    reason="audit D6: the same pair after a newer history stops with a conflict",
-    strict=True,
-)
-
 
 def store_newer_history(application, lineage_id: str) -> str:
     """Store a second history for the lineage, newer than the one already there."""
@@ -56,7 +51,6 @@ def stored(tmp_path):
     return application, old_id, new_id, first, lineage_id
 
 
-@XFAIL
 def test_the_same_pair_after_a_newer_history_returns_the_stored_diff(stored) -> None:
     application, old_id, new_id, first, lineage_id = stored
     newer = store_newer_history(application, lineage_id)
@@ -70,7 +64,6 @@ def test_the_same_pair_after_a_newer_history_returns_the_stored_diff(stored) -> 
     assert again.newer_history_snapshot_id == newer
 
 
-@XFAIL
 def test_asking_by_version_behaves_the_same(stored) -> None:
     application, _old_id, _new_id, first, lineage_id = stored
     newer = store_newer_history(application, lineage_id)
@@ -81,7 +74,6 @@ def test_asking_by_version_behaves_the_same(stored) -> None:
     assert again.newer_history_snapshot_id == newer
 
 
-@XFAIL
 def test_the_same_history_says_nothing_newer(stored) -> None:
     application, old_id, new_id, first, _lineage_id = stored
 
@@ -107,7 +99,6 @@ def test_nothing_stored_changes_and_the_diff_still_verifies(stored) -> None:
     assert result.ok is True
 
 
-@XFAIL
 @pytest.mark.parametrize("format_name", ["json", "text"])
 def test_the_command_line_says_a_newer_history_exists(stored, format_name: str) -> None:
     application, old_id, new_id, _first, lineage_id = stored
@@ -144,7 +135,6 @@ def test_a_newer_history_is_kept_out_of_the_canonical_diff(stored) -> None:
     assert again.diff.diff_id == first.diff.diff_id
 
 
-@XFAIL
 def test_a_newer_history_with_other_dates_still_returns_the_stored_diff(stored) -> None:
     """The stored versions are dated from the diff's own history, not the newer one."""
 
@@ -177,7 +167,6 @@ def test_a_newer_history_with_other_dates_still_returns_the_stored_diff(stored) 
     assert application.verify_diff(first.diff.diff_id).ok is True
 
 
-@XFAIL
 def test_a_diff_stored_before_any_history_keeps_its_ordering(
     tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

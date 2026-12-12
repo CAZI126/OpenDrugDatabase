@@ -219,6 +219,12 @@ The default diff is clearly labeled as a textual source diff, not clinical inter
 `--format json` emits the structured artifact plus its canonical SHA and separate generation
 metadata. Verification failures and ambiguous or incomplete selectors return non-zero status.
 
+A diff is identified by its two documents and the diff engine version, and records the
+DailyMed history it was ordered against. Asking for the same pair again after a newer
+history was stored returns the stored diff unchanged, ordered against the history it was
+made from; the result names the newer history (`newer_history_snapshot_id` and
+`history_note` in JSON, a `History:` line in text) and does not use it.
+
 Place isolated-storage options before the command:
 
 ```console
