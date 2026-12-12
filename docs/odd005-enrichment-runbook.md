@@ -114,14 +114,16 @@ version, extractor version, diagnostic, and operational retrieval time. Operatio
 part of canonical evidence or report identity.
 
 Contradictory non-UNKNOWN assertions collapse to `CONFLICT`; ODD never chooses the favorable one.
-An enrichment decision is complete only when:
+ODD-005 selects a validation label only when:
 
 1. the parent discovery is complete;
 2. every candidate is proven ineligible or has every required eligibility assertion;
 3. no candidate has source drift or conflicting evidence;
 4. no unresolved candidate could outrank a proposed winner;
-5. numeric source version and publication date exist for every eligible candidate; and
-6. exactly one candidate has the highest authoritative version/date score.
+5. numeric source version and publication date exist for every eligible candidate;
+6. every eligible candidate comes from one `set_id` (DailyMed numbers source versions per
+   `set_id`, so versions are not compared across labels; selection rule 2.0.0); and
+7. exactly one candidate has the highest authoritative version/date score.
 
 Response order, enrichment queue order, and lexical set ID are not tie-breakers. An authoritative
 tie remains `MANUAL_REVIEW_REQUIRED`. Earlier ODD-004 decisions and every ODD-005 decision revision
@@ -193,7 +195,10 @@ the plan's candidate count, unique set IDs, minimum/maximum requests, maximum by
 endpoint list, and minimum delay before authorizing live access.
 
 If an execution stops at its budget, resume only the same run ID. New explicit limits apply to that
-execution segment and cannot erase earlier evidence:
+execution segment and cannot erase earlier evidence. A run started under another selection rule
+version (for example 1.0.0, before versions stopped being compared across labels) refuses the
+`--resume` command below; start a new observation instead. Its `status`, `evidence`, `decisions`
+and `report` commands still work:
 
 ```powershell
 odd --data-dir $Pilot --database $Database enrichment run `
