@@ -349,11 +349,7 @@ class OddTools:
                 "index first to see them",
             )
         stored = self._resolve(set_id, source_version)
-        wanted_applications = (
-            (application_number.strip(),)
-            if application_number and application_number.strip()
-            else ()
-        )
+        wanted_applications = (application_number.strip(),) if application_number else ()
         payload = self._extract(
             stored,
             slice_only=True,
