@@ -899,8 +899,8 @@ class SQLiteRepository:
 
     def __init__(self, path: Path, *, raw_root: Path | None = None) -> None:
         self.path = path.resolve()
-        # Where preserved raw files live now. Used only when a stored absolute
-        # path no longer exists, for example after the data folder moved (D7).
+        # Where preserved raw files live now. Read before the stored absolute
+        # path, so a moved data folder still verifies (D7).
         self.raw_root = raw_root.resolve() if raw_root is not None else None
 
     def locate_raw_file(self, source: Mapping[str, Any], column: str) -> Path:

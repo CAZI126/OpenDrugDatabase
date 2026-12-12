@@ -267,7 +267,7 @@ class RawStore:
         return stored[matches[0]]
 
     def locate(self, stored_path: str, set_id: str, source_version: str) -> Path:
-        """Find a preserved file whose stored absolute path no longer exists.
+        """Find a preserved file, reading the folder in use before the stored path.
 
         The database keeps the absolute path a file was written to. When the
         data folder is moved, or the database is opened on another machine,

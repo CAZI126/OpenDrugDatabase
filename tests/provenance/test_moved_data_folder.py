@@ -175,18 +175,39 @@ def test_verify_names_the_path_it_read_after_a_move(moved) -> None:
 
 
 def test_a_diff_keeps_the_stored_raw_path_in_its_metadata(tmp_path: Path) -> None:
-    _application, old_id, new_id = temporal_service(tmp_path)
-    stored = dict(_stored_paths_by_id(tmp_path / "odd.sqlite3"))
+    first, old_id, new_id = temporal_service(tmp_path)
+    old_stored = first.repository.get_source_record(old_id)["raw_path"]
+    new_stored = first.repository.get_source_record(new_id)["raw_path"]
 
     application = _move(tmp_path)
     result = application.diff_documents(old_id, new_id)
 
+    assert old_stored != new_stored
     assert result.diff.old_provenance is not None
     assert result.diff.new_provenance is not None
-    assert result.diff.old_provenance.raw_path in stored.values()
-    assert result.diff.new_provenance.raw_path in stored.values()
+    assert result.diff.old_provenance.raw_path == old_stored
+    assert result.diff.new_provenance.raw_path == new_stored
 
 
-def _stored_paths_by_id(database: Path) -> list[tuple[str, str]]:
-    with sqlite3.connect(database) as connection:
-        return connection.execute("SELECT id, raw_path FROM source_documents").fetchall()
+def test_an_unmoved_folder_reads_the_stored_paths_and_says_nothing_new(tmp_path: Path) -> None:
+    application = fetched_service(tmp_path)
+    outcome = application.ingest(SET_ID)
+    raw_path, metadata_path = _stored_paths(application.repository.path)[0]
+    source = application.repository.get_source_record(outcome.document_id)
+
+    check = _check(application.verify(outcome.document_id), "raw_sha256")
+
+    assert application.repository.locate_raw_file(source, "raw_path") == Path(raw_path)
+    assert application.repository.locate_raw_file(source, "metadata_path") == Path(metadata_path)
+    assert check.ok is True
+    assert "read from" not in check.message
+
+
+def test_metadata_is_read_from_the_folder_in_use(moved) -> None:
+    application, document_id, before, tmp_path = moved
+    new_metadata = tmp_path / "moved" / Path(before[0][1]).relative_to(tmp_path)
+    new_metadata.write_bytes(b"{}")
+
+    result = application.verify(document_id)
+
+    assert _check(result, "raw_metadata").ok is False
