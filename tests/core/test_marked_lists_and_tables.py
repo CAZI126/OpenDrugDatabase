@@ -11,13 +11,9 @@ from __future__ import annotations
 
 from xml.etree import ElementTree
 
-import pytest
-
 from odd.core import tables
 from odd.core.markup import MARKUP_VERSION, plain_text
 from tests.core.test_markup import NS, _marked
-
-XFAIL = pytest.mark.xfail(strict=True, reason="audit D9: not fixed yet")
 
 
 def _layout(inner: str) -> dict:
@@ -26,7 +22,6 @@ def _layout(inner: str) -> dict:
     return tables.section_layout(root, parents=parents, names=tables.footnote_ids(root))
 
 
-@XFAIL
 def test_a_list_item_that_starts_with_a_paragraph_keeps_its_mark_on_the_same_line() -> None:
     xml = (
         "<list><item><paragraph>Take with food.</paragraph></item>"
@@ -35,7 +30,6 @@ def test_a_list_item_that_starts_with_a_paragraph_keeps_its_mark_on_the_same_lin
     assert _marked(xml) == "- Take with food.\n- Plain item"
 
 
-@XFAIL
 def test_an_ordered_item_with_a_paragraph_keeps_its_number_on_the_same_line() -> None:
     xml = (
         '<list listType="ordered"><item><paragraph>First</paragraph>'
@@ -44,7 +38,6 @@ def test_an_ordered_item_with_a_paragraph_keeps_its_number_on_the_same_line() ->
     assert _marked(xml) == "1. First\nmore"
 
 
-@XFAIL
 def test_a_list_inside_a_table_cell_keeps_its_mark_on_the_same_line() -> None:
     layout = _layout(
         "<table><tbody><tr><td><list><item><paragraph>Take with food.</paragraph>"
@@ -58,7 +51,6 @@ def test_an_item_that_starts_with_a_nested_list_still_puts_it_on_its_own_line() 
     assert _marked(xml) == "-\n  - Inner"
 
 
-@XFAIL
 def test_text_inside_a_table_but_outside_its_cells_is_kept_after_the_table_mark() -> None:
     layout = _layout(
         "<paragraph>Before.</paragraph><table><caption>Table 1</caption>"
@@ -70,7 +62,6 @@ def test_text_inside_a_table_but_outside_its_cells_is_kept_after_the_table_mark(
     assert layout["tables"][0]["caption_marked"] == "Table 1"
 
 
-@XFAIL
 def test_text_in_a_row_but_outside_its_cells_is_kept_too() -> None:
     layout = _layout("<table><tbody><tr>Row note<td>Cell</td></tr></tbody></table>")
     assert layout["text_marked"] == "[table: 0]\nRow note"
@@ -92,6 +83,5 @@ def test_plain_text_is_unchanged() -> None:
     assert plain_text(root, drop_footnotes=True) == "Take with food. Cell Note."
 
 
-@XFAIL
 def test_the_markup_version_records_the_change() -> None:
     assert MARKUP_VERSION == "odd-markup/1.3.0"

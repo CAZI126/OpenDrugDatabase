@@ -191,6 +191,12 @@ footnote's own body is not counted for the cell. Highlights `text_marked` shows 
 the same way. A slice written before these versions is reported as
 `unverifiable_version`; rebuild it to verify it.
 
+Since `odd-markup/1.3.0` (audit D9 in odd-tracker #54), a list item that opens with a
+paragraph keeps its text on the mark's line (`- Take with food.`, not `-` and the text on
+the next line), and characters inside a `<table>` but outside its caption and cells, which no
+table field holds, follow the `[table: N]` mark on the next line instead of being left out.
+`text` is unchanged.
+
 A section shows a figure only as `[image: ID]` in `text_marked`. Its caption is the
 `<text>` of the `<observationMedia>` that ID names, which often sits in another part of the
 document, outside the section's `<text>`. Each section now carries `images`
