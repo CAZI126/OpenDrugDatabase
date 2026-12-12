@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import io
 import json
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -141,3 +142,67 @@ def test_a_newer_history_is_kept_out_of_the_canonical_diff(stored) -> None:
         return
     assert "newer_history" not in json.loads(again.canonical_json)
     assert again.diff.diff_id == first.diff.diff_id
+
+
+@XFAIL
+def test_a_newer_history_with_other_dates_still_returns_the_stored_diff(stored) -> None:
+    """The stored versions are dated from the diff's own history, not the newer one."""
+
+    application, old_id, new_id, first, lineage_id = stored
+    _snapshot, entries = application.repository.get_history_entries(lineage_id)
+    redated = tuple(
+        replace(
+            entry,
+            published_date=entry.published_date - timedelta(days=1)
+            if entry.published_date is not None
+            else None,
+        )
+        for entry in entries
+    )
+    newer = DailyMedHistory(
+        source_document_id=SET_ID,
+        title="newer history, other dates",
+        entries=redated,
+        source_url="https://dailymed.example/history/redated",
+        retrieved_at=application.clock() + timedelta(days=2),
+        raw_body=b'{"redated": true}',
+        payload={},
+    )
+    newer_id, _inserted = application.repository.store_history_snapshot(newer)
+
+    again = application.diff_documents(old_id, new_id)
+
+    assert again.canonical_json == first.canonical_json
+    assert again.newer_history_snapshot_id == newer_id
+    assert application.verify_diff(first.diff.diff_id).ok is True
+
+
+@XFAIL
+def test_a_diff_stored_before_any_history_keeps_its_ordering(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A diff made with no history is rebuilt with no history, never the newest."""
+
+    application, old_id, new_id = temporal_service(tmp_path)
+    repository = application.repository
+    real_entries = repository.get_history_entries
+    real_document = repository.get_stored_document
+    # Make the first diff as it would have been made before any history was stored.
+    monkeypatch.setattr(
+        repository, "get_history_entries", lambda lineage_id, snapshot_id=None: (None, ())
+    )
+    monkeypatch.setattr(
+        repository,
+        "get_stored_document",
+        lambda document_id, **_kwargs: real_document(document_id, use_history=False),
+    )
+    first = application.diff_documents(old_id, new_id)
+    monkeypatch.setattr(repository, "get_history_entries", real_entries)
+    monkeypatch.setattr(repository, "get_stored_document", real_document)
+
+    again = application.diff_documents(old_id, new_id)
+
+    assert first.diff.ordering.history_snapshot_id is None
+    assert again.canonical_json == first.canonical_json
+    assert again.newer_history_snapshot_id is not None
+    assert application.verify_diff(first.diff.diff_id).ok is True
