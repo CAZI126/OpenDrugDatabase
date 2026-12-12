@@ -86,7 +86,7 @@ def test_the_same_history_says_nothing_newer(stored) -> None:
 
 def test_nothing_stored_changes_and_the_diff_still_verifies(stored) -> None:
     application, old_id, new_id, first, lineage_id = stored
-    edge_id = first.diff.ordering.history_snapshot_id
+    recorded_snapshot = first.diff.ordering.history_snapshot_id
     edge_before = application.repository.get_version_edge(
         version_edge_id(lineage_id, old_id, new_id)
     )
@@ -95,7 +95,7 @@ def test_nothing_stored_changes_and_the_diff_still_verifies(stored) -> None:
     application.diff_documents(old_id, new_id)
 
     kept = application.repository.get_diff_artifact(first.diff.diff_id)
-    assert edge_id is not None
+    assert recorded_snapshot is not None
     assert (
         application.repository.get_version_edge(version_edge_id(lineage_id, old_id, new_id))
         == edge_before
@@ -289,5 +289,6 @@ def test_an_unreadable_stored_diff_is_still_a_conflict(
     )
 
     assert code != 0
+    assert "diff_artifact_conflict" in stderr.getvalue()
     assert "Traceback" not in stderr.getvalue()
     assert "JSONDecodeError" not in stderr.getvalue()
