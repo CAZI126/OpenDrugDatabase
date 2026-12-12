@@ -22,7 +22,13 @@ import pytest
 
 from odd.cli.main import run_cli
 from odd.models import DailyMedHistory
+from odd.provenance.identifiers import version_edge_id
 from tests.odd002_support import SET_ID, temporal_service
+
+XFAIL = pytest.mark.xfail(
+    reason="audit D6 review: gaps found by an independent review",
+    strict=True,
+)
 
 
 def store_newer_history(application, lineage_id: str) -> str:
@@ -85,13 +91,21 @@ def test_the_same_history_says_nothing_newer(stored) -> None:
 
 def test_nothing_stored_changes_and_the_diff_still_verifies(stored) -> None:
     application, old_id, new_id, first, lineage_id = stored
+    edge_id = first.diff.ordering.history_snapshot_id
+    edge_before = application.repository.get_version_edge(
+        version_edge_id(lineage_id, old_id, new_id)
+    )
+    sections_before = application.repository.get_section_diff_artifacts(first.diff.diff_id)
     store_newer_history(application, lineage_id)
-    try:
-        application.diff_documents(old_id, new_id)
-    except Exception:  # noqa: BLE001 - before the fix this is the conflict
-        pass
+    application.diff_documents(old_id, new_id)
 
     kept = application.repository.get_diff_artifact(first.diff.diff_id)
+    assert edge_id is not None
+    assert (
+        application.repository.get_version_edge(version_edge_id(lineage_id, old_id, new_id))
+        == edge_before
+    )
+    assert application.repository.get_section_diff_artifacts(first.diff.diff_id) == sections_before
     result = application.verify_diff(first.diff.diff_id)
 
     assert kept is not None
@@ -127,10 +141,8 @@ def test_a_newer_history_is_kept_out_of_the_canonical_diff(stored) -> None:
 
     application, old_id, new_id, first, lineage_id = stored
     store_newer_history(application, lineage_id)
-    try:
-        again = application.diff_documents(old_id, new_id)
-    except Exception:  # noqa: BLE001 - before the fix this is the conflict
-        return
+    again = application.diff_documents(old_id, new_id)
+
     assert "newer_history" not in json.loads(again.canonical_json)
     assert again.diff.diff_id == first.diff.diff_id
 
@@ -195,3 +207,95 @@ def test_a_diff_stored_before_any_history_keeps_its_ordering(
     assert again.canonical_json == first.canonical_json
     assert again.newer_history_snapshot_id is not None
     assert application.verify_diff(first.diff.diff_id).ok is True
+
+
+# -- independent review of PR #54 ------------------------------------------
+@XFAIL
+def test_a_new_engine_version_still_orders_on_the_recorded_history(
+    stored, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The version edge is kept per pair, whatever the engine version."""
+
+    application, old_id, new_id, first, lineage_id = stored
+    newer = store_newer_history(application, lineage_id)
+    monkeypatch.setattr(application.diff_engine, "version", "odd-diff-engine/test-next")
+
+    again = application.diff_documents(old_id, new_id)
+
+    assert again.already_stored is False
+    assert again.diff.diff_id != first.diff.diff_id
+    assert again.diff.ordering.history_snapshot_id == first.diff.ordering.history_snapshot_id
+    assert again.newer_history_snapshot_id == newer
+
+
+def test_a_pair_never_diffed_uses_the_newest_history(stored) -> None:
+    application, old_id, new_id, _first, lineage_id = stored
+    newer = store_newer_history(application, lineage_id)
+
+    reversed_pair = application.diff_documents(new_id, old_id)
+
+    assert reversed_pair.diff.ordering.history_snapshot_id == newer
+    assert reversed_pair.newer_history_snapshot_id is None
+
+
+@XFAIL
+def test_the_note_for_a_diff_made_with_no_history_says_so(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    application, old_id, new_id = temporal_service(tmp_path)
+    repository = application.repository
+    real_entries = repository.get_history_entries
+    real_document = repository.get_stored_document
+    monkeypatch.setattr(
+        repository, "get_history_entries", lambda lineage_id, snapshot_id=None: (None, ())
+    )
+    monkeypatch.setattr(
+        repository,
+        "get_stored_document",
+        lambda document_id, **_kwargs: real_document(document_id, use_history=False),
+    )
+    application.diff_documents(old_id, new_id)
+    monkeypatch.setattr(repository, "get_history_entries", real_entries)
+    monkeypatch.setattr(repository, "get_stored_document", real_document)
+    stdout, stderr = io.StringIO(), io.StringIO()
+
+    code = run_cli(
+        ["diff", "--old-document", old_id, "--new-document", new_id, "--format", "json"],
+        service=application,
+        stdout=stdout,
+        stderr=stderr,
+    )
+
+    assert code == 0, stderr.getvalue()
+    note = json.loads(stdout.getvalue())["history_note"]
+    assert "without" in note
+    assert "older history" not in note
+
+
+@XFAIL
+def test_an_unreadable_stored_diff_is_still_a_conflict(
+    stored, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stored artifact that is not JSON is reported as before, not as a traceback."""
+
+    application, old_id, new_id, _first, lineage_id = stored
+    store_newer_history(application, lineage_id)
+    real = application.repository.get_diff_artifact
+
+    def broken(diff_id: str):
+        row = real(diff_id)
+        return None if row is None else {**row, "canonical_json": b"not json"}
+
+    monkeypatch.setattr(application.repository, "get_diff_artifact", broken)
+    stdout, stderr = io.StringIO(), io.StringIO()
+
+    code = run_cli(
+        ["diff", "--old-document", old_id, "--new-document", new_id, "--format", "json"],
+        service=application,
+        stdout=stdout,
+        stderr=stderr,
+    )
+
+    assert code != 0
+    assert "Traceback" not in stderr.getvalue()
+    assert "JSONDecodeError" not in stderr.getvalue()
