@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import pytest
+
 from odd.connectors.dailymed import batch_selection
 from odd.connectors.dailymed.batch_selection import classify_and_select_candidates
 from odd.constants import BATCH_SELECTION_RULE_VERSION
@@ -17,6 +19,11 @@ from odd.provenance.canonical import canonical_json_bytes
 from odd.utilization import ingredient_identity, load_utilization_list
 from tests.connectors.test_dailymed_batch_selection import _selection
 from tests.odd_support import FixedClock
+
+XFAIL = pytest.mark.xfail(
+    strict=True,
+    reason="audit D8 review: set_id edge cases are not handled yet",
+)
 
 OTHER_LABEL = "22222222-2222-4222-8222-222222222221"
 LABEL = "22222222-2222-4222-8222-222222222222"
@@ -122,3 +129,79 @@ def test_the_rule_version_and_wording_record_the_change() -> None:
     joined = " ".join(batch_selection.SELECTION_RULES)
     assert "within one set_id, then higher numeric source version" in joined
     assert "not compared across labels" in joined
+
+
+def _lookup(rows: list[tuple[str, str]]) -> CandidateLookup:
+    """Metformin candidates built from the fixture's version 4, one per (set_id, version)."""
+
+    template = next(
+        item for item in _selection("metformin").candidates if item.source_version == "4"
+    )
+    candidates = []
+    for set_id, version in rows:
+        metadata = dict(template.raw_metadata, setid=set_id, spl_version=version)
+        candidates.append(
+            DailyMedCandidate(
+                set_id=set_id,
+                source_version=version,
+                title=str(metadata["title"]),
+                published_date=str(metadata["published_date"]),
+                metadata=metadata,
+            )
+        )
+    payload = {"data": [candidate.metadata for candidate in candidates]}
+    return CandidateLookup(
+        candidates=tuple(candidates),
+        source_url="https://dailymed.example/metformin",
+        retrieved_at=FixedClock()(),
+        raw_body=canonical_json_bytes(payload),
+        payload=payload,
+    )
+
+
+@XFAIL
+def test_candidates_without_a_set_id_are_reported_as_different_labels() -> None:
+    decision = _decide(_lookup([("", "3"), ("", "4")]))
+
+    assert decision.selection_status is SelectionStatus.MULTIPLE_EQUIVALENT_CANDIDATES
+    assert decision.selected_source_version is None
+    assert "different set_ids" in decision.selection_reason
+
+
+@XFAIL
+def test_spaces_around_a_set_id_do_not_split_one_label() -> None:
+    decision = _decide(_lookup([(LABEL + " ", "3"), (LABEL, "4")]))
+
+    assert decision.selection_status is SelectionStatus.SELECTED
+    assert decision.selected_source_version == "4"
+
+
+@XFAIL
+def test_only_the_newest_version_of_each_label_goes_to_review() -> None:
+    decision = _decide(_lookup([(LABEL, "1"), (LABEL, "2"), (OTHER_LABEL, "1")]))
+
+    assert decision.selection_status is SelectionStatus.MULTIPLE_EQUIVALENT_CANDIDATES
+    assert decision.selection_reason.startswith("2 top-ranked candidates")
+    flagged = {
+        (item.set_id, item.source_version)
+        for item in decision.candidates
+        if any("manual review" in reason for reason in item.rejection_reasons)
+    }
+    assert flagged == {(LABEL, "2"), (OTHER_LABEL, "1")}
+    reasons = {
+        reason
+        for item in decision.candidates
+        for reason in item.rejection_reasons
+        if "manual review" in reason
+    }
+    assert reasons == {
+        "top-ranked candidate from a different set_id than another; "
+        "a reviewer chooses the validation label"
+    }
+
+
+def test_the_reason_does_not_depend_on_response_order() -> None:
+    first = _decide(_metformin_lookup(same_label=False))
+    second = _decide(_metformin_lookup(same_label=False, reverse=True))
+
+    assert first.selection_reason == second.selection_reason
