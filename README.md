@@ -222,8 +222,12 @@ metadata. Verification failures and ambiguous or incomplete selectors return non
 A diff is identified by its two documents and the diff engine version, and records the
 DailyMed history it was ordered against. Asking for the same pair again after a newer
 history was stored returns the stored diff unchanged, ordered against the history it was
-made from; the result names the newer history (`newer_history_snapshot_id` and
-`history_note` in JSON, a `History:` line in text) and does not use it.
+made from (or without one, if none was stored then). The same holds when the pair was
+diffed by an earlier diff engine version: the new diff uses the history recorded for the
+pair. The result names the newer history (`newer_history_snapshot_id` and
+`history_note` in JSON, a `History:` line in text) and does not use it. There is no
+option yet to rebuild a stored pair against the newer history; the stored diff is
+not refreshed.
 
 Place isolated-storage options before the command:
 

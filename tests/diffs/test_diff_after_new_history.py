@@ -25,11 +25,6 @@ from odd.models import DailyMedHistory
 from odd.provenance.identifiers import version_edge_id
 from tests.odd002_support import SET_ID, temporal_service
 
-XFAIL = pytest.mark.xfail(
-    reason="audit D6 review: gaps found by an independent review",
-    strict=True,
-)
-
 
 def store_newer_history(application, lineage_id: str) -> str:
     """Store a second history for the lineage, newer than the one already there."""
@@ -210,7 +205,6 @@ def test_a_diff_stored_before_any_history_keeps_its_ordering(
 
 
 # -- independent review of PR #54 ------------------------------------------
-@XFAIL
 def test_a_new_engine_version_still_orders_on_the_recorded_history(
     stored, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -238,7 +232,6 @@ def test_a_pair_never_diffed_uses_the_newest_history(stored) -> None:
     assert reversed_pair.newer_history_snapshot_id is None
 
 
-@XFAIL
 def test_the_note_for_a_diff_made_with_no_history_says_so(
     tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -272,7 +265,6 @@ def test_the_note_for_a_diff_made_with_no_history_says_so(
     assert "older history" not in note
 
 
-@XFAIL
 def test_an_unreadable_stored_diff_is_still_a_conflict(
     stored, monkeypatch: pytest.MonkeyPatch
 ) -> None:

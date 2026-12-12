@@ -744,10 +744,15 @@ def _newer_history_fields(result: DiffGenerationResult) -> dict[str, str]:
     if newer is None:
         return {}
     used = result.diff.ordering.history_snapshot_id
+    made_on = (
+        f"against an older history ({used})"
+        if used
+        else "without a history, because none was stored then"
+    )
     return {
         "history_note": (
-            "this stored diff was ordered against an older history "
-            f"({used or 'none'}); a newer history ({newer}) is stored and was not used"
+            f"this diff was ordered {made_on}; a newer history ({newer}) is stored "
+            "and was not used, and the diff is not refreshed against it"
         ),
         "newer_history_snapshot_id": newer,
     }
