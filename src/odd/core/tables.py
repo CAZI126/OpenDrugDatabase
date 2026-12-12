@@ -342,14 +342,74 @@ def media_by_id(root: ElementTree.Element) -> dict[str, list[ElementTree.Element
     return found
 
 
-def _own_content(section: ElementTree.Element) -> list[ElementTree.Element]:
-    """The section's ``<excerpt>`` and ``<text>`` children, in document order.
+def _image_marks(
+    section: ElementTree.Element,
+) -> list[tuple[ElementTree.Element, dict[str, Any]]]:
+    """Every ``<renderMultiMedia>`` of the section's own content, with where it shows.
 
-    Child sections sit in ``<component>``, outside both, so their content is not
-    included: it belongs to them.
+    Own content is the section's ``<title>``, Highlights ``<excerpt>`` and
+    ``<text>`` children, read in document order. Child sections sit in
+    ``<component>``, outside these, so their images belong to them. The place
+    names the field whose ``*_marked`` shows the ``[image: ...]`` mark:
+    ``heading``, ``highlights`` (with the excerpt's index), ``tables`` (with the
+    index of the nearest table, numbered as ``section_layout`` numbers them) or
+    ``text``.
     """
 
-    return [part for part in section if _local(part.tag) in ("excerpt", "text")]
+    found: list[tuple[ElementTree.Element, dict[str, Any]]] = []
+    excerpts = 0
+    for part in section:
+        name = _local(part.tag)
+        if name == "title":
+            found += [(m, {"in": "heading"}) for m in part.iter() if _is_mark(m)]
+        elif name == "excerpt":
+            place = {"in": "highlights", "index": excerpts}
+            found += [(m, dict(place)) for m in part.iter() if _is_mark(m)]
+            excerpts += 1
+        elif name == "text":
+            found += _text_marks(part)
+    return found
+
+
+def _text_marks(
+    text: ElementTree.Element,
+) -> list[tuple[ElementTree.Element, dict[str, Any]]]:
+    """The marks under ``<text>``: in a table (nearest one, by index) or in the text."""
+
+    index = {t: i for i, t in enumerate(e for e in text.iter() if _local(e.tag) == "table")}
+    found: list[tuple[ElementTree.Element, dict[str, Any]]] = []
+
+    def walk(node: ElementTree.Element, table: int | None) -> None:
+        for child in node:
+            here = index.get(child, table)
+            if _is_mark(child):
+                place = {"in": "text"} if here is None else {"in": "tables", "index": here}
+                found.append((child, place))
+            walk(child, here)
+
+    walk(text, None)
+    return found
+
+
+def _is_mark(node: ElementTree.Element) -> bool:
+    return _local(node.tag) == "renderMultiMedia"
+
+
+def _refuse_shared_names_in(
+    node: ElementTree.Element, names: dict[ElementTree.Element, str]
+) -> None:
+    """A footnote name shared by two footnotes cannot be returned (as ``section_layout``)."""
+
+    counts: dict[str, int] = {}
+    for name in names.values():
+        counts[name] = counts.get(name, 0) + 1
+    for note in node.iter():
+        if _local(note.tag) == "footnote" and counts.get(names[note], 0) > 1:
+            raise ProvenanceValidationFailure(
+                f"duplicate footnote name {names[note]!r}: two footnotes of this "
+                "document share it, so neither can be named",
+                details={"footnote_name": names[note]},
+            )
 
 
 def section_images(
@@ -361,14 +421,17 @@ def section_images(
 ) -> list[dict[str, Any]]:
     """Each image the section's own content shows, with the figure's caption.
 
-    One entry per ``<renderMultiMedia>`` under the section's own ``<text>`` and
-    Highlights ``<excerpt>``, in document order, so the n-th entry is the n-th
-    ``[image: ...]`` mark. The figure's caption is the ``<text>`` of the
-    ``<observationMedia>`` the mark names, wherever in the document that sits; it
-    is outside the section's ``<text>``, so ``text`` and the section hash never
-    contain it. Nothing is guessed: a mark that names no figure is
-    ``not_found`` and a name shared by two figures is ``ambiguous``; both carry
-    no caption.
+    One entry per ``<renderMultiMedia>`` in the section's own heading, Highlights
+    excerpts and ``<text>``, in source order. ``place`` names the field whose
+    marked form shows its ``[image: ...]`` mark (see ``_image_marks``); within
+    one place the entries come in the order the marks appear there. The caption
+    is the ``<text>`` of the ``<observationMedia>`` the mark names, wherever in
+    the document that sits; it is outside the section's ``<text>``, so ``text``
+    and the section hash never contain it. A figure with no ``<text>`` has the
+    caption ``""``. The plain ``caption`` keeps a footnote's words in place,
+    because a figure has no footnote list beside it as a table has. Nothing is
+    guessed: a mark that names no figure is ``not_found`` and a name shared by
+    two figures is ``ambiguous``; both carry no caption.
     """
 
     def no_table(_node: ElementTree.Element) -> int | None:
@@ -378,48 +441,47 @@ def section_images(
         return False
 
     images: list[dict[str, Any]] = []
-    for part in _own_content(section):
-        for mark in part.iter():
-            if _local(mark.tag) != "renderMultiMedia":
-                continue
-            ref = mark.attrib.get("referencedObject")
-            matches = media.get(ref, []) if ref is not None else []
-            if len(matches) == 1:
-                status = "found"
-            elif matches:
-                status = "ambiguous"
+    for mark, place in _image_marks(section):
+        ref = mark.attrib.get("referencedObject")
+        matches = media.get(ref, []) if ref else []
+        if len(matches) == 1:
+            status = "found"
+        elif matches:
+            status = "ambiguous"
+        else:
+            status = "not_found"
+        entry: dict[str, Any] = {
+            "referenced_object": ref,
+            "place": place,
+            "status": status,
+            "xml_locator": None,
+            "caption": None,
+            "caption_marked": None,
+            "file": None,
+        }
+        if len(matches) == 1:
+            figure = matches[0]
+            caption = next((c for c in figure if _local(c.tag) == "text"), None)
+            value = next((c for c in figure if _local(c.tag) == "value"), None)
+            reference = (
+                None
+                if value is None
+                else next((c for c in value if _local(c.tag) == "reference"), None)
+            )
+            entry["xml_locator"] = locators[figure]
+            if caption is None:
+                entry["caption"] = entry["caption_marked"] = ""
             else:
-                status = "not_found"
-            entry: dict[str, Any] = {
-                "referenced_object": ref,
-                "status": status,
-                "xml_locator": None,
-                "caption": None,
-                "caption_marked": None,
-                "file": None,
-            }
-            if len(matches) == 1:
-                figure = matches[0]
-                caption = next((c for c in figure if _local(c.tag) == "text"), None)
-                reference = next(
-                    (e for e in figure.iter() if _local(e.tag) == "reference"), None
+                _refuse_shared_names_in(caption, names)
+                entry["caption"] = plain_text(caption, drop_footnotes=False)
+                entry["caption_marked"] = render_marked(
+                    caption,
+                    footnote_id=lambda n: names[n],
+                    table_index=no_table,
+                    in_table=not_in_table,
                 )
-                entry["xml_locator"] = locators[figure]
-                entry["caption"] = (
-                    "" if caption is None else plain_text(caption, drop_footnotes=False)
-                )
-                entry["caption_marked"] = (
-                    ""
-                    if caption is None
-                    else render_marked(
-                        caption,
-                        footnote_id=lambda n: names[n],
-                        table_index=no_table,
-                        in_table=not_in_table,
-                    )
-                )
-                entry["file"] = None if reference is None else reference.attrib.get("value")
-            images.append(entry)
+            entry["file"] = None if reference is None else reference.attrib.get("value")
+        images.append(entry)
     return images
 
 

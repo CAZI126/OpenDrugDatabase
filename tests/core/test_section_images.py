@@ -14,7 +14,10 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
 
+import pytest
+
 from odd.core import tables
+from odd.errors import ProvenanceValidationFailure
 from odd.parsers.spl.parser import build_locator_map, parse_document_root
 from tests.repro.test_gold_v2_weaknesses import _tools, _whole_document
 
@@ -113,7 +116,63 @@ def test_a_section_lists_its_own_images_and_not_its_childrens() -> None:
         _media("hl", "H") + _media("cell", "C") + _media("child", "K"),
     )
 
-    assert [i["referenced_object"] for i in images] == ["hl", "cell"]
+    assert [(i["referenced_object"], i["place"]) for i in images] == [
+        ("hl", {"in": "highlights", "index": 0}),
+        ("cell", {"in": "tables", "index": 0}),
+    ]
+
+
+def test_each_image_says_which_field_shows_its_mark() -> None:
+    images = _images(
+        '<section><title>T <renderMultiMedia referencedObject="t"/></title>'
+        "<excerpt><text>x</text></excerpt>"
+        '<excerpt><text><renderMultiMedia referencedObject="h"/></text></excerpt>'
+        '<text><paragraph><renderMultiMedia referencedObject="p1"/></paragraph>'
+        "<table><caption>c</caption><tbody><tr><td>a</td></tr></tbody></table>"
+        '<table><tbody><tr><td><renderMultiMedia referencedObject="c"/></td></tr></tbody>'
+        "</table>"
+        '<paragraph><renderMultiMedia referencedObject="p2"/></paragraph></text>'
+        "</section>",
+        "".join(_media(x, x) for x in ("t", "h", "p1", "c", "p2")),
+    )
+
+    assert [(i["referenced_object"], i["place"]) for i in images] == [
+        ("t", {"in": "heading"}),
+        ("h", {"in": "highlights", "index": 1}),
+        ("p1", {"in": "text"}),
+        ("c", {"in": "tables", "index": 1}),
+        ("p2", {"in": "text"}),
+    ]
+
+
+def test_a_caption_with_a_shared_footnote_name_is_refused() -> None:
+    with pytest.raises(ProvenanceValidationFailure):
+        _images(
+            '<section><text><renderMultiMedia referencedObject="a"/></text></section>',
+            _media("a", 'A<footnote ID="f1">x</footnote>')
+            + _media("b", 'B<footnote ID="f1">y</footnote>'),
+        )
+
+
+def test_the_file_is_the_one_the_figure_value_names() -> None:
+    images = _images(
+        '<section><text><renderMultiMedia referencedObject="a"/></text></section>',
+        '<component><section><observationMedia ID="a">'
+        '<text>A <reference value="not-this.jpg"/></text>'
+        '<value mediaType="image/jpeg"><reference value="fig.jpg"/></value>'
+        "</observationMedia></section></component>",
+    )
+
+    assert images[0]["file"] == "fig.jpg"
+
+
+def test_a_figure_with_no_caption_has_an_empty_one() -> None:
+    images = _images(
+        '<section><text><renderMultiMedia referencedObject="a"/></text></section>',
+        '<component><section><observationMedia ID="a"/></section></component>',
+    )
+
+    assert (images[0]["status"], images[0]["caption"], images[0]["file"]) == ("found", "", None)
 
 
 def test_the_version_says_the_output_changed() -> None:
