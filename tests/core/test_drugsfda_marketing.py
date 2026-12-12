@@ -156,3 +156,48 @@ def test_an_index_without_fda_rows_is_unchanged(tmp_path: Path) -> None:
 
     assert "record_version" not in index["regulatory_index"]
     assert core.verify(index).ok is True
+
+
+def _with_marketing(tmp_path: Path, marketing: str, lookup: str) -> drugsfda.LinkResult:
+    source = zipfile.ZipFile(io.BytesIO(archive_bytes()))
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name in source.namelist():
+            body = source.read(name).decode()
+            if name == "MarketingStatus.txt":
+                body = "MarketingStatusID\tApplNo\tProductNo\n" + marketing
+            if name == "MarketingStatus_Lookup.txt":
+                body = "MarketingStatusID\tMarketingStatusDescription\n" + lookup
+            archive.writestr(name, body)
+    return _find(tmp_path, buffer.getvalue())
+
+
+@pytest.mark.parametrize(
+    ("marketing", "lookup", "said"),
+    [
+        # one product, two different statuses
+        ("1\t202155\t001\n3\t202155\t001\n", "1\tPrescription\n3\tDiscontinued\n",
+         "2 different statuses for product '001'"),
+        # one ID, two different descriptions
+        ("1\t202155\t001\n", "1\tPrescription\n1\tOver-the-counter\n",
+         "2 different descriptions for MarketingStatusID '1'"),
+        # an ID the lookup does not state
+        ("9\t202155\t001\n", "1\tPrescription\n", "no description for MarketingStatusID '9'"),
+    ],
+)
+def test_a_status_the_source_does_not_settle_is_unknown_and_named(
+    tmp_path: Path, marketing: str, lookup: str, said: str
+) -> None:
+    result = _with_marketing(tmp_path, marketing, lookup)
+
+    assert result.facts["products"][0]["marketing_status"] == "UNKNOWN"
+    assert said in (result.diagnostic or "")
+
+
+def test_the_same_status_stated_twice_is_still_that_status(tmp_path: Path) -> None:
+    result = _with_marketing(
+        tmp_path, "1\t202155\t001\n1\t202155\t001\n", "1\tPrescription\n1\tPrescription\n"
+    )
+
+    assert result.facts["products"][0]["marketing_status"] == "Prescription"
+    assert result.diagnostic is None

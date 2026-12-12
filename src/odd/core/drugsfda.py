@@ -496,12 +496,9 @@ def find_application(
                     MARKETING_STATUS_LOOKUP,
                     lambda row: row.get("MarketingStatusID", "") in used,
                 )
-                lookup = {
-                    row.values.get("MarketingStatusID", ""): row.values.get(
-                        "MarketingStatusDescription", ""
-                    )
-                    for row in lookup_rows
-                }
+                status_by_product, notes = _marketing_statuses(
+                    marketing, lookup_rows, lookup_read=MARKETING_STATUS_LOOKUP in names
+                )
                 for table, cited in (
                     (PRODUCTS_TABLE, products),
                     (SUBMISSIONS_TABLE, submissions),
@@ -521,16 +518,19 @@ def find_application(
                     )
                     if table not in names
                 )
-                facts = _facts(application, products, submissions, marketing, lookup, absent)
+                facts = _facts(application, products, submissions, status_by_product, absent)
                 if absent:
+                    notes.insert(
+                        0,
+                        f"not in the preserved archive, so never read: {', '.join(absent)}; "
+                        "the parts these tables state are UNKNOWN",
+                    )
+                if notes:
                     return LinkResult(
                         status=status,
                         rows=tuple(rows),
                         facts=facts,
-                        diagnostic=(
-                            f"{', '.join(absent)} absent from the preserved archive, so "
-                            "what it states is UNKNOWN, not empty"
-                        ),
+                        diagnostic="; ".join(notes),
                     )
             return LinkResult(status=status, rows=tuple(rows), facts=facts)
     except (OSError, KeyError, zipfile.BadZipFile) as exc:
@@ -571,6 +571,59 @@ def _matching_rows(
     return result
 
 
+def _marketing_statuses(
+    marketing: list[_Row], lookup_rows: list[_Row], *, lookup_read: bool
+) -> tuple[dict[str, str], list[str]]:
+    """Each product's marketing status, and a note for every one that is UNKNOWN by data.
+
+    A status is stated only when the source gives one answer: one description for
+    the ID, and one ID-description for the product. An ID with no lookup row, an
+    ID with two different descriptions, or a product with two different statuses
+    is ``UNKNOWN``, and the note says which. Nothing is chosen between rows.
+    """
+
+    descriptions: dict[str, set[str]] = {}
+    for row in lookup_rows:
+        descriptions.setdefault(row.values.get("MarketingStatusID", ""), set()).add(
+            row.values.get("MarketingStatusDescription", "").strip()
+        )
+    notes: list[str] = []
+    stated: dict[str, set[str]] = {}
+    for row in marketing:
+        product = row.values.get("ProductNo", "")
+        ident = row.values.get("MarketingStatusID", "")
+        found = descriptions.get(ident, set())
+        if len(found) == 1 and "" not in found:
+            stated.setdefault(product, set()).add(next(iter(found)))
+            continue
+        stated.setdefault(product, set()).add(UNKNOWN)
+        if not lookup_read:
+            continue  # the missing table is named once, by the caller
+        if not found or found == {""}:
+            notes.append(
+                f"{MARKETING_STATUS_LOOKUP} states no description for MarketingStatusID "
+                f"{ident!r} (product {product!r})"
+            )
+        else:
+            found.discard("")
+            notes.append(
+                f"{MARKETING_STATUS_LOOKUP} states {len(found)} different descriptions for "
+                f"MarketingStatusID {ident!r} (product {product!r})"
+            )
+    result: dict[str, str] = {}
+    for product, values in stated.items():
+        if len(values) == 1:
+            result[product] = next(iter(values))
+        else:
+            result[product] = UNKNOWN
+            if UNKNOWN not in values:
+                notes.append(
+                    f"{MARKETING_STATUS_TABLE} states {len(values)} different statuses for "
+                    f"product {product!r}"
+                )
+    return result, notes
+
+
 def _same_application(values: dict[str, str], reference: ApplicationReference) -> bool:
     return _same_appl_no(values, reference) and (
         values.get("ApplType", "").strip().upper() == reference.application_type
@@ -600,8 +653,7 @@ def _facts(
     application: _Row,
     products: list[_Row],
     submissions: list[_Row],
-    marketing: list[_Row],
-    lookup: dict[str, str],
+    status_by_product: dict[str, str],
     absent: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Return FDA's own field values. Absent means UNKNOWN, never a guess.
@@ -611,12 +663,6 @@ def _facts(
     application.
     """
 
-    status_by_product = {
-        row.values.get("ProductNo", ""): lookup.get(
-            row.values.get("MarketingStatusID", ""), UNKNOWN
-        )
-        for row in marketing
-    }
     return {
         "application_number": _value(application.values, "ApplNo"),
         "application_type": _value(application.values, "ApplType"),
