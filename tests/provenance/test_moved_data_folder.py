@@ -32,6 +32,9 @@ def _move(tmp_path: Path):
     )
 
 
+XFAIL = pytest.mark.xfail(reason="audit D7 review: gaps found by an independent review", strict=True)
+
+
 def _stored_paths(database: Path) -> list[tuple[str, str]]:
     with sqlite3.connect(database) as connection:
         return connection.execute(
@@ -91,6 +94,7 @@ def test_a_file_missing_in_both_places_still_fails_and_names_the_stored_path(mov
     check = _check(result, "raw_sha256")
     assert check.ok is False
     assert "could not be read" in check.message
+    assert before[0][0] in check.message
 
 
 def test_a_windows_path_stored_on_another_machine_still_resolves(moved) -> None:
@@ -132,3 +136,63 @@ def test_a_diff_still_works_after_the_data_folder_moves(tmp_path: Path) -> None:
 
     assert result.diff.old_document_id == old_id
     assert application.verify_diff(result.diff.diff_id).ok is True
+
+
+def _copy(tmp_path: Path):
+    """Copy the data folder and leave the old one in place."""
+
+    copied = tmp_path / "copied" / "data"
+    shutil.copytree(tmp_path / "data", copied)
+    return create_service(
+        data_root=copied,
+        database_path=tmp_path / "odd.sqlite3",
+        clock=FixedClock(),
+    ), copied
+
+
+@XFAIL
+def test_a_copy_left_in_the_old_place_is_not_read_instead(tmp_path: Path) -> None:
+    """Verify reads the folder being used, not an old copy the database points at."""
+
+    first = fetched_service(tmp_path)
+    outcome = first.ingest(SET_ID)
+    raw_path = Path(_stored_paths(first.repository.path)[0][0])
+    application, copied = _copy(tmp_path)
+    in_copy = copied / raw_path.relative_to(tmp_path / "data")
+    in_copy.write_bytes(in_copy.read_bytes() + b"<!-- changed -->")
+
+    result = application.verify(outcome.document_id)
+
+    check = _check(result, "raw_sha256")
+    assert check.ok is False
+    assert str(in_copy) in check.message
+
+
+@XFAIL
+def test_verify_names_the_path_it_read_after_a_move(moved) -> None:
+    application, document_id, before, tmp_path = moved
+
+    check = _check(application.verify(document_id), "raw_sha256")
+
+    new_label = tmp_path / "moved" / Path(before[0][0]).relative_to(tmp_path)
+    assert str(new_label) in check.message
+    assert before[0][0] in check.message  # stored path named
+
+
+@XFAIL
+def test_a_diff_keeps_the_stored_raw_path_in_its_metadata(tmp_path: Path) -> None:
+    _application, old_id, new_id = temporal_service(tmp_path)
+    stored = dict(_stored_paths_by_id(tmp_path / "odd.sqlite3"))
+
+    application = _move(tmp_path)
+    result = application.diff_documents(old_id, new_id)
+
+    assert result.diff.old_provenance is not None
+    assert result.diff.new_provenance is not None
+    assert result.diff.old_provenance.raw_path in stored.values()
+    assert result.diff.new_provenance.raw_path in stored.values()
+
+
+def _stored_paths_by_id(database: Path) -> list[tuple[str, str]]:
+    with sqlite3.connect(database) as connection:
+        return connection.execute("SELECT id, raw_path FROM source_documents").fetchall()
