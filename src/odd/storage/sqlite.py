@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, date, datetime
@@ -897,8 +897,28 @@ MIGRATION_5_STATEMENTS = (
 class SQLiteRepository:
     """Narrow repository with explicit transactions and read models."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, raw_root: Path | None = None) -> None:
         self.path = path.resolve()
+        # Where preserved raw files live now. Used only when a stored absolute
+        # path no longer exists, for example after the data folder moved (D7).
+        self.raw_root = raw_root.resolve() if raw_root is not None else None
+
+    def locate_raw_file(self, source: Mapping[str, Any], column: str) -> Path:
+        """Return the path to read for a stored raw file column.
+
+        The stored value is never rewritten. If it no longer exists and the
+        source is a DailyMed raw file, the same file is looked up under the
+        current raw store (audit D7).
+        """
+
+        stored = str(source[column])
+        if self.raw_root is None or source.get("provider") != "DailyMed":
+            return Path(stored)
+        from odd.provenance.raw_store import RawStore
+
+        return RawStore(self.raw_root).locate(
+            stored, str(source["source_document_id"]), str(source["source_version"])
+        )
 
     def initialize_schema(self) -> None:
         try:
@@ -3984,7 +4004,7 @@ class SQLiteRepository:
             raise SourceNotFound(
                 "normalized document was not found", details={"document_id": document_id}
             )
-        raw_path = Path(str(source["raw_path"]))
+        raw_path = self.locate_raw_file(source, "raw_path")
         try:
             raw_bytes = raw_path.read_bytes()
         except OSError as exc:

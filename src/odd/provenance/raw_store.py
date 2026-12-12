@@ -36,6 +36,9 @@ _SAFE_SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
+_LOCATABLE_NAMES = frozenset({"label.xml", "metadata.json"})
+
+
 class RawStore:
     """Store exact response bytes at ``dailymed/{set_id}/{source_version}``."""
 
@@ -262,6 +265,31 @@ class RawStore:
                 details={"set_id": set_id},
             )
         return stored[matches[0]]
+
+    def locate(self, stored_path: str, set_id: str, source_version: str) -> Path:
+        """Find a preserved file whose stored absolute path no longer exists.
+
+        The database keeps the absolute path a file was written to. When the
+        data folder is moved, or the database is opened on another machine,
+        that path points at the old place. The stored value is kept as it is;
+        this returns the same file under this store's root when it is there,
+        and the stored path otherwise. Only ``label.xml`` and ``metadata.json``
+        are looked up, and only in the identity's own directory. Callers still
+        check the SHA-256 or the metadata identity, so a wrong file is reported
+        as before (audit D7).
+        """
+
+        stored = Path(stored_path)
+        if stored.is_file():
+            return stored
+        name = re.split(r"[\\/]", stored_path)[-1]
+        if name not in _LOCATABLE_NAMES:
+            return stored
+        try:
+            candidate = self._identity_directory(set_id, source_version) / name
+        except ProvenanceValidationFailure:
+            return stored
+        return candidate if candidate.is_file() else stored
 
     def _identity_directory(self, set_id: str, source_version: str) -> Path:
         self._validate_segment(set_id, "set_id")

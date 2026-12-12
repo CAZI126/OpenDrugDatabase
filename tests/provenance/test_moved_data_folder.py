@@ -18,11 +18,6 @@ from odd.service import create_service
 from tests.odd002_support import temporal_service
 from tests.odd_support import SET_ID, FixedClock, fetched_service
 
-XFAIL = pytest.mark.xfail(
-    reason="audit D7: raw paths are read only from the absolute path stored in the database",
-    strict=True,
-)
-
 
 def _move(tmp_path: Path):
     """Move the data folder, keep the database where it is, and reopen."""
@@ -56,7 +51,6 @@ def moved(tmp_path: Path):
     return _move(tmp_path), outcome.document_id, before, tmp_path
 
 
-@XFAIL
 def test_verify_still_passes_after_the_data_folder_moves(moved) -> None:
     application, document_id, _before, _tmp = moved
 
@@ -99,7 +93,6 @@ def test_a_file_missing_in_both_places_still_fails_and_names_the_stored_path(mov
     assert "could not be read" in check.message
 
 
-@XFAIL
 def test_a_windows_path_stored_on_another_machine_still_resolves(moved) -> None:
     """A database copied from a Windows PC keeps paths like D:\\...\\label.xml."""
 
@@ -131,7 +124,6 @@ def test_only_the_label_and_metadata_names_are_looked_up(moved) -> None:
     assert _check(result, "raw_sha256").ok is False
 
 
-@XFAIL
 def test_a_diff_still_works_after_the_data_folder_moves(tmp_path: Path) -> None:
     _application, old_id, new_id = temporal_service(tmp_path)
 

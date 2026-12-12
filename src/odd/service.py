@@ -534,7 +534,7 @@ def create_service(
         else (resolved_data / "database" / "odd.sqlite3")
     )
     return ODDService(
-        repository=SQLiteRepository(resolved_database),
+        repository=SQLiteRepository(resolved_database, raw_root=resolved_data / "raw"),
         raw_store=RawStore(resolved_data / "raw"),
         quarantine_store=QuarantineStore(resolved_data / "quarantine"),
         connector=connector,
