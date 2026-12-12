@@ -117,7 +117,6 @@ SHAPES = [
     pytest.param(
         "<table><tbody><tr><td>c</td></tr></tbody><list><item><caption>"
         '<renderMultiMedia referencedObject="i"/></caption>body</item></list></table>',
-        marks=pytest.mark.xfail(strict=True, reason="caption outside cells"),
     ),
     '<footnote ID="f1"><table><tbody><tr><td>c</td></tr></tbody>'
     '<renderMultiMedia referencedObject="i"/></table></footnote>',
@@ -129,7 +128,6 @@ def test_the_place_is_the_one_field_that_shows_the_mark(shape: str) -> None:
     assert _fields_showing(_layout(shape), "i") == [_place(shape)]
 
 
-@pytest.mark.xfail(strict=True, reason="caption outside cells")
 def test_a_list_caption_outside_the_cells_is_kept_with_its_list() -> None:
     layout = _layout(
         "<table><tbody><tr><td>c</td></tr></tbody><list><item><caption>Cap</caption>"

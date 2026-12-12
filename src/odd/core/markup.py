@@ -115,26 +115,28 @@ def render_marked(
         return re.sub(r" {2,}", " ", inner).strip(" ")
 
     def holds_cells(node: ElementTree.Element) -> bool:
-        # Rows, cells or a caption of this table below ``node``, not counting
-        # those of a nested table.
+        # Rows or cells of this table below ``node``, not counting those of a
+        # nested table.
         for child in node:
             name = _local(child.tag)
-            if name in ("tr", "td", "th", "caption"):
+            if name in ("tr", "td", "th"):
                 return True
             if name != "table" and holds_cells(child):
                 return True
         return False
 
-    def outside_cells(node: ElementTree.Element, depth: int) -> str:
+    def outside_cells(node: ElementTree.Element, depth: int, top: bool = True) -> str:
+        # Only a caption right under the table is the table's caption; one
+        # further down (a list item's) is written with its parent.
         out = [_source(node.text)]
         for child in node:
             name = _local(child.tag)
-            if name in ("caption", "td", "th", "col", "colgroup"):
+            if name in ("td", "th", "col", "colgroup") or (top and name == "caption"):
                 pass
             elif name != "table" and (
                 name in ("thead", "tbody", "tfoot", "tr") or holds_cells(child)
             ):
-                out.append(outside_cells(child, depth))
+                out.append(outside_cells(child, depth, top=False))
             else:
                 out.append(one(child, depth))
             out.append(_source(child.tail))

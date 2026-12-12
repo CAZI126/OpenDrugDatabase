@@ -379,7 +379,8 @@ def _text_marks(
     A mark in a cell, the caption or a footnote of a table shows in that table
     (nearest one, by index). A mark elsewhere in a table, outside its caption
     and cells, follows the table's own mark (odd-markup/1.3.0), so it shows
-    where that table's mark shows: in the text, or in a cell of an outer table
+    where that table's mark shows: in the text, or in the cell, caption or
+    footnote of an outer table that holds it
     (odd-section-tables/1.6.0).
     """
 
