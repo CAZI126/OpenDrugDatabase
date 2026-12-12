@@ -8,6 +8,8 @@ field of that table shows it (odd-section-tables/1.6.0).
 
 from __future__ import annotations
 
+import pytest
+
 from odd.core import tables
 from tests.core.test_marked_lists_and_tables import _layout
 from tests.core.test_section_images import _images, _media
@@ -82,3 +84,55 @@ def test_the_mark_shows_in_the_field_the_place_names() -> None:
 
 def test_the_version_says_the_output_changed() -> None:
     assert tables.TABLES_SCHEMA_VERSION == "odd-section-tables/1.6.0"
+
+
+def _fields_showing(layout: dict, ident: str) -> list[dict]:
+    mark = f"[image: {ident}]"
+    found = [{"in": "text"}] * layout["text_marked"].count(mark)
+    for table in layout["tables"]:
+        here = {"in": "tables", "index": table["table_index"]}
+        texts = [table["caption_marked"]]
+        texts += [c["text_marked"] for r in table["rows"] for c in r["cells"]]
+        texts += [f["text_marked"] for f in table["footnotes"]]
+        found += [here] * sum(t.count(mark) for t in texts)
+    return found
+
+
+SHAPES = [
+    '<table><tbody><tr><td><renderMultiMedia referencedObject="i"/></td></tr></tbody></table>',
+    '<table><caption><renderMultiMedia referencedObject="i"/></caption>'
+    "<tbody><tr><td>c</td></tr></tbody></table>",
+    "<table><tbody><tr><td>c</td></tr></tbody>"
+    '<renderMultiMedia referencedObject="i"/></table>',
+    '<table><tbody><tr><renderMultiMedia referencedObject="i"/><td>c</td></tr></tbody></table>',
+    "<table><tbody><tr><td><table><tbody><tr><td>n</td></tr></tbody>"
+    '<renderMultiMedia referencedObject="i"/></table></td></tr></tbody></table>',
+    "<table><tbody><tr><td>c</td></tr></tbody><table><tbody><tr><td>n</td></tr></tbody>"
+    '<renderMultiMedia referencedObject="i"/></table></table>',
+    "<table><caption><table><tbody><tr><td>n</td></tr></tbody>"
+    '<renderMultiMedia referencedObject="i"/></table></caption>'
+    "<tbody><tr><td>c</td></tr></tbody></table>",
+    '<table><tbody><tr><td>c</td></tr></tbody><footnote ID="f1">'
+    '<renderMultiMedia referencedObject="i"/></footnote></table>',
+    pytest.param(
+        "<table><tbody><tr><td>c</td></tr></tbody><list><item><caption>"
+        '<renderMultiMedia referencedObject="i"/></caption>body</item></list></table>',
+        marks=pytest.mark.xfail(strict=True, reason="caption outside cells"),
+    ),
+    '<footnote ID="f1"><table><tbody><tr><td>c</td></tr></tbody>'
+    '<renderMultiMedia referencedObject="i"/></table></footnote>',
+]
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_the_place_is_the_one_field_that_shows_the_mark(shape: str) -> None:
+    assert _fields_showing(_layout(shape), "i") == [_place(shape)]
+
+
+@pytest.mark.xfail(strict=True, reason="caption outside cells")
+def test_a_list_caption_outside_the_cells_is_kept_with_its_list() -> None:
+    layout = _layout(
+        "<table><tbody><tr><td>c</td></tr></tbody><list><item><caption>Cap</caption>"
+        "body</item><item>two</item></list></table>"
+    )
+    assert layout["text_marked"] == "[table: 0]\n- Cap body\n- two"
