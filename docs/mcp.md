@@ -191,6 +191,14 @@ footnote's own body is not counted for the cell. Highlights `text_marked` shows 
 the same way. A slice written before these versions is reported as
 `unverifiable_version`; rebuild it to verify it.
 
+Since `odd-markup/1.3.0` (audit D9 in odd-tracker #54), a list item keeps the start of its
+content on the mark's line (`- Take with food.`, not `-` and the text on the next line),
+unless the item opens with a nested list, which stays on its own lines. Whatever is inside a
+`<table>` but outside its caption and cells follows the `[table: N]` mark on the next line
+instead of being left out: loose words, and the marks of footnotes, images and nested tables
+placed there. A footnote placed there shows only its mark, as in a cell; its body is in that
+table's `footnotes`. `text` is unchanged.
+
 A section shows a figure only as `[image: ID]` in `text_marked`. Its caption is the
 `<text>` of the `<observationMedia>` that ID names, which often sits in another part of the
 document, outside the section's `<text>`. Each section now carries `images`
@@ -199,6 +207,11 @@ heading, Highlights excerpts or `<text>` shows, in source order. `place` says wh
 shows its `[image: ...]` mark: `{"in": "heading"}` (`heading_marked`), `{"in": "highlights",
 "index": i}`, `{"in": "tables", "index": n}` (a cell, caption or footnote of that table) or
 `{"in": "text"}` (`text_marked`); within one place the entries follow the marks in order.
+Since `odd-section-tables/1.6.0` (audit D9 review), an image inside a table but outside its
+caption, cells and footnotes is placed where that table's own mark shows (`text`, or the
+cell, caption or footnote of an outer table that holds it), because its mark follows the
+`[table: N]` mark there; before, it was placed in that table though no field of it showed
+the mark.
 An entry also gives `referenced_object`, `status`, the figure's `xml_locator`, `caption`,
 `caption_marked` and `file` (the image file the figure's `<value>` names). A figure with no
 `<text>` has the caption `""`. The plain `caption` keeps a footnote's words in place, since a

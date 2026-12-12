@@ -9,7 +9,9 @@ a small, unambiguous markup (odd-markup/1.0.0):
     ^{...}  superscript         _{...}  subscript
     newline line break / paragraph / list item
     "- " or "1. " at the start of a line: list item (indented 2 spaces per level)
-    [table: N]  a table of this section (see the section's `tables`)
+    [table: N]  a table of this section (see the section's `tables`); what the
+                table holds outside its caption and cells follows on the next
+                line (odd-markup/1.3.0)
     [footnote: ID] / [footnote: ID: ...]  a footnote mark / an out-of-table footnote
     [footnote: IDREF] / [footnote]  a footnote reference (odd-markup/1.2.0); the
                                     IDREF is written only when it is a plain name
@@ -28,7 +30,7 @@ from xml.etree import ElementTree
 
 __all__ = ["MARKUP_VERSION", "plain_text", "render_marked"]
 
-MARKUP_VERSION = "odd-markup/1.2.0"
+MARKUP_VERSION = "odd-markup/1.3.0"
 
 _BOUNDARY = {
     "br", "caption", "item", "list", "paragraph", "table",
@@ -112,6 +114,34 @@ def render_marked(
         inner = content(node, depth).replace(_INDENT, " ").replace(_BULLET, "")
         return re.sub(r" {2,}", " ", inner).strip(" ")
 
+    def holds_cells(node: ElementTree.Element) -> bool:
+        # Rows or cells of this table below ``node``, not counting those of a
+        # nested table.
+        for child in node:
+            name = _local(child.tag)
+            if name in ("tr", "td", "th"):
+                return True
+            if name != "table" and holds_cells(child):
+                return True
+        return False
+
+    def outside_cells(node: ElementTree.Element, depth: int, top: bool = True) -> str:
+        # Only a caption right under the table is the table's caption; one
+        # further down (a list item's) is written with its parent.
+        out = [_source(node.text)]
+        for child in node:
+            name = _local(child.tag)
+            if name in ("td", "th", "col", "colgroup") or (top and name == "caption"):
+                pass
+            elif name != "table" and (
+                name in ("thead", "tbody", "tfoot", "tr") or holds_cells(child)
+            ):
+                out.append(outside_cells(child, depth, top=False))
+            else:
+                out.append(one(child, depth))
+            out.append(_source(child.tail))
+        return "".join(out)
+
     def one(node: ElementTree.Element, depth: int) -> str:
         name = _local(node.tag)
         if name in ("sup", "sub"):
@@ -131,17 +161,25 @@ def render_marked(
                     mark = f"{number}. " if ordered else "- "
                     caption = next((c for c in child if _local(c.tag) == "caption"), None)
                     head = (inline(caption, depth + 1) + " ") if caption is not None else ""
-                    out.append(
-                        "\n" + _INDENT * (2 * depth) + _BULLET + mark + head
-                        + content(child, depth + 1, skip_caption=True)
-                    )
+                    body = content(child, depth + 1, skip_caption=True)
+                    # An item keeps the start of its content on the mark's line
+                    # (audit D9); one that opens with a nested list keeps that
+                    # list on its own lines.
+                    opened = body.lstrip(" \n")
+                    if not opened.startswith((_INDENT, _BULLET)):
+                        body = opened
+                    out.append("\n" + _INDENT * (2 * depth) + _BULLET + mark + head + body)
             out.append("\n")
             return "".join(out)
         if name == "table":
             index = table_index(node)
             if index is None:
                 return content(node, depth)
-            return "\n" + f"[table: {index}]" + "\n"
+            # What the table holds outside its caption and cells is written in
+            # no cell or caption, so it follows the mark here (audit D9).
+            rest = outside_cells(node, depth)
+            tail = rest + "\n" if rest.strip() else ""
+            return "\n" + f"[table: {index}]" + "\n" + tail
         if name == "footnote":
             ident = footnote_id(node)
             if in_table(node):

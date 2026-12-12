@@ -32,7 +32,7 @@ __all__ = [
     "section_tables",
 ]
 
-TABLES_SCHEMA_VERSION = "odd-section-tables/1.5.0"
+TABLES_SCHEMA_VERSION = "odd-section-tables/1.6.0"
 
 _WS = re.compile(r"\s+")
 _PARTS = ("thead", "tbody", "tfoot")
@@ -352,8 +352,8 @@ def _image_marks(
     ``<component>``, outside these, so their images belong to them. The place
     names the field whose ``*_marked`` shows the ``[image: ...]`` mark:
     ``heading``, ``highlights`` (with the excerpt's index), ``tables`` (with the
-    index of the nearest table, numbered as ``section_layout`` numbers them) or
-    ``text``.
+    index of the table whose cell, caption or footnote shows it, numbered as
+    ``section_layout`` numbers them) or ``text``.
     """
 
     found: list[tuple[ElementTree.Element, dict[str, Any]]] = []
@@ -374,21 +374,34 @@ def _image_marks(
 def _text_marks(
     text: ElementTree.Element,
 ) -> list[tuple[ElementTree.Element, dict[str, Any]]]:
-    """The marks under ``<text>``: in a table (nearest one, by index) or in the text."""
+    """The marks under ``<text>``, each with the field that shows it.
+
+    A mark in a cell, the caption or a footnote of a table shows in that table
+    (nearest one, by index). A mark elsewhere in a table, outside its caption
+    and cells, follows the table's own mark (odd-markup/1.3.0), so it shows
+    where that table's mark shows: in the text, or in the cell, caption or
+    footnote of an outer table that holds it
+    (odd-section-tables/1.6.0).
+    """
 
     index = {t: i for i, t in enumerate(e for e in text.iter() if _local(e.tag) == "table")}
-    found: list[tuple[ElementTree.Element, dict[str, Any]]] = []
+    parents = {child: parent for parent in text.iter() for child in parent}
 
-    def walk(node: ElementTree.Element, table: int | None) -> None:
-        for child in node:
-            here = index.get(child, table)
-            if _is_mark(child):
-                place = {"in": "text"} if here is None else {"in": "tables", "index": here}
-                found.append((child, place))
-            walk(child, here)
+    def shown_in(mark: ElementTree.Element) -> dict[str, Any]:
+        node = mark
+        while node in parents:
+            node = parents[node]
+            name = _local(node.tag)
+            owner: ElementTree.Element | None = None
+            if name == "caption" and _local(parents[node].tag) == "table":
+                owner = parents[node]
+            elif name in ("td", "th", "footnote"):
+                owner = _owner(node, parents)
+            if owner is not None:
+                return {"in": "tables", "index": index[owner]}
+        return {"in": "text"}
 
-    walk(text, None)
-    return found
+    return [(mark, shown_in(mark)) for mark in text.iter() if _is_mark(mark)]
 
 
 def _is_mark(node: ElementTree.Element) -> bool:
