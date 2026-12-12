@@ -300,7 +300,11 @@ class EnrichmentCoordinator:
                 f"ODD-005 run {run_id} was started under selection rule "
                 f"{run.selection_rule_version}; this build uses "
                 f"{ENRICHMENT_SELECTION_RULE_VERSION}. Resuming would re-decide its items "
-                "under a different rule, so start a new observation instead."
+                "under a different rule, so start a new observation instead.",
+                details={
+                    "run_selection_rule_version": run.selection_rule_version,
+                    "current_selection_rule_version": ENRICHMENT_SELECTION_RULE_VERSION,
+                },
             )
         token = execution_token or uuid4().hex
         execution_id = enrichment_execution_id(run_id, token)

@@ -7,6 +7,7 @@ from different labels, ODD-005 leaves the choice to a reviewer, as ODD-004
 
 from __future__ import annotations
 
+import sqlite3
 from dataclasses import replace
 
 import pytest
@@ -110,17 +111,33 @@ def test_a_run_started_under_the_old_rule_is_not_resumed_under_the_new_one(
     assert partial.status is EnrichmentRunStatus.PARTIAL_BUDGET
     assert partial.selection_rule_version == OLD_RULE
     requests = len(transport.requests)
+    database = _dump(application.repository.path)
+    files = sorted(str(path) for path in tmp_path.rglob("*") if path.is_file())
 
-    with pytest.raises(EnrichmentArtifactConflict, match="new observation"):
+    with pytest.raises(EnrichmentArtifactConflict, match="new observation") as refused:
         application.enrichment_execute(
             run.enrichment_run_id,
             budget=_budget(max_requests=1, retry_limit=0),
-            allow_tier2=False,
+            allow_tier2=True,
         )
 
     after, _items = application.enrichment_status(run.enrichment_run_id)
     assert len(transport.requests) == requests
     assert after.status is EnrichmentRunStatus.PARTIAL_BUDGET
+    assert _dump(application.repository.path) == database
+    assert sorted(str(path) for path in tmp_path.rglob("*") if path.is_file()) == files
+    assert refused.value.details == {
+        "run_selection_rule_version": OLD_RULE,
+        "current_selection_rule_version": ENRICHMENT_SELECTION_RULE_VERSION,
+    }
+
+
+def _dump(path) -> list[str]:
+    connection = sqlite3.connect(path)
+    try:
+        return list(connection.iterdump())
+    finally:
+        connection.close()
 
 
 def test_a_finished_old_rule_run_still_returns_its_report(tmp_path, monkeypatch) -> None:

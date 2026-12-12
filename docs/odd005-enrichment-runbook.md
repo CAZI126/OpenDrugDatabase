@@ -196,8 +196,9 @@ endpoint list, and minimum delay before authorizing live access.
 
 If an execution stops at its budget, resume only the same run ID. New explicit limits apply to that
 execution segment and cannot erase earlier evidence. A run started under another selection rule
-version (for example 1.0.0, before versions stopped being compared across labels) is not resumed;
-start a new observation instead. Its report can still be read:
+version (for example 1.0.0, before versions stopped being compared across labels) refuses the
+`--resume` command below; start a new observation instead. Its `status`, `evidence`, `decisions`
+and `report` commands still work:
 
 ```powershell
 odd --data-dir $Pilot --database $Database enrichment run `
