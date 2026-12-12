@@ -120,8 +120,10 @@ An enrichment decision is complete only when:
 2. every candidate is proven ineligible or has every required eligibility assertion;
 3. no candidate has source drift or conflicting evidence;
 4. no unresolved candidate could outrank a proposed winner;
-5. numeric source version and publication date exist for every eligible candidate; and
-6. exactly one candidate has the highest authoritative version/date score.
+5. numeric source version and publication date exist for every eligible candidate;
+6. every eligible candidate comes from one `set_id` (DailyMed numbers source versions per
+   `set_id`, so versions are not compared across labels; selection rule 2.0.0); and
+7. exactly one candidate has the highest authoritative version/date score.
 
 Response order, enrichment queue order, and lexical set ID are not tie-breakers. An authoritative
 tie remains `MANUAL_REVIEW_REQUIRED`. Earlier ODD-004 decisions and every ODD-005 decision revision

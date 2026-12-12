@@ -9,19 +9,12 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-import pytest
-
 from odd.constants import ENRICHMENT_SELECTION_RULE_VERSION
 from odd.enrichment.decision import revise_selection
 from odd.enrichment.extractor import CandidateEvidenceExtractor
 from odd.models import SelectionStatus
 from odd.models.enrichment import EnrichmentCompleteness
 from tests.enrichment.test_evidence_extraction import _candidate, _complete_assertions
-
-XFAIL = pytest.mark.xfail(
-    strict=True,
-    reason="audit D8: ODD-005 still ranks versions across labels",
-)
 
 
 def _decide(*candidates):
@@ -34,7 +27,6 @@ def _decide(*candidates):
     return revise_selection(tuple(candidates), assertions)
 
 
-@XFAIL
 def test_two_labels_are_left_for_review() -> None:
     newer = _candidate("atorvastatin", suffix=1, version="2")
     other_label = _candidate("atorvastatin", suffix=2, version="1")
@@ -48,7 +40,6 @@ def test_two_labels_are_left_for_review() -> None:
     assert "different set_ids" in result.reason
 
 
-@XFAIL
 def test_the_answer_does_not_depend_on_candidate_order() -> None:
     newer = _candidate("atorvastatin", suffix=1, version="2")
     other_label = _candidate("atorvastatin", suffix=2, version="1")
@@ -82,6 +73,5 @@ def test_spaces_and_case_around_a_set_id_do_not_split_one_label() -> None:
     assert result.selected_candidate == newer
 
 
-@XFAIL
 def test_the_rule_version_records_the_change() -> None:
     assert ENRICHMENT_SELECTION_RULE_VERSION == "dailymed-top10-enriched-selection/2.0.0"

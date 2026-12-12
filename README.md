@@ -164,8 +164,9 @@ DailyMed detail evidence. It first uses the smaller packaging metadata endpoint 
 XML only for an explicitly capped set of candidates that may still compete. Every extracted fact
 is `PROVEN_TRUE`, `PROVEN_FALSE`, `UNKNOWN`, or `CONFLICT` and retains a JSON/XML locator,
 source identity, raw hash, and versioned extractor rule. A source-version mismatch, incomplete
-candidate coverage, conflicting evidence, missing non-repackager proof, or authoritative tie stops
-selection. Previous decisions remain immutable revisions, and successful XML is reused for ingest
+candidate coverage, conflicting evidence, missing non-repackager proof, eligible candidates from
+more than one `set_id`, or authoritative tie stops selection
+(`dailymed-top10-enriched-selection/2.0.0`; 1.0.0 compared version numbers across labels). Previous decisions remain immutable revisions, and successful XML is reused for ingest
 rather than downloaded again. See the
 [ODD-005 enrichment runbook](docs/odd005-enrichment-runbook.md) for the official contract,
 mandatory request/byte budgets, canary gates, source drift, resume, and report semantics.

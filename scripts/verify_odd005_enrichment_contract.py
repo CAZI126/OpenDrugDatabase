@@ -32,7 +32,7 @@ EXPECTED_TABLES = (
     "enrichment_snapshots",
     "evidence_assertions",
 )
-EXPECTED_CONTRACT_SHA256 = "c7f1a4708801104b48373667fc9274cec1eb8059bc466e4e77dc067b5917d126"
+EXPECTED_CONTRACT_SHA256 = "ac699604eacad0632f88bebec183fd6388a7bf12d2325d26bf4ae6b519b7e2ae"
 
 
 def main() -> None:
