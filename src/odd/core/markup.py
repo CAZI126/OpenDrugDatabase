@@ -9,8 +9,8 @@ a small, unambiguous markup (odd-markup/1.0.0):
     ^{...}  superscript         _{...}  subscript
     newline line break / paragraph / list item
     "- " or "1. " at the start of a line: list item (indented 2 spaces per level)
-    [table: N]  a table of this section (see the section's `tables`); characters
-                of the table outside its caption and cells follow on the next
+    [table: N]  a table of this section (see the section's `tables`); what the
+                table holds outside its caption and cells follows on the next
                 line (odd-markup/1.3.0)
     [footnote: ID] / [footnote: ID: ...]  a footnote mark / an out-of-table footnote
     [footnote: IDREF] / [footnote]  a footnote reference (odd-markup/1.2.0); the
@@ -114,13 +114,28 @@ def render_marked(
         inner = content(node, depth).replace(_INDENT, " ").replace(_BULLET, "")
         return re.sub(r" {2,}", " ", inner).strip(" ")
 
+    def holds_cells(node: ElementTree.Element) -> bool:
+        # Rows, cells or a caption of this table below ``node``, not counting
+        # those of a nested table.
+        for child in node:
+            name = _local(child.tag)
+            if name in ("tr", "td", "th", "caption"):
+                return True
+            if name != "table" and holds_cells(child):
+                return True
+        return False
+
     def outside_cells(node: ElementTree.Element, depth: int) -> str:
         out = [_source(node.text)]
         for child in node:
             name = _local(child.tag)
-            if name in ("thead", "tbody", "tfoot", "tr"):
+            if name in ("caption", "td", "th", "col", "colgroup"):
+                pass
+            elif name != "table" and (
+                name in ("thead", "tbody", "tfoot", "tr") or holds_cells(child)
+            ):
                 out.append(outside_cells(child, depth))
-            elif name not in ("caption", "td", "th", "col", "colgroup"):
+            else:
                 out.append(one(child, depth))
             out.append(_source(child.tail))
         return "".join(out)
@@ -145,9 +160,9 @@ def render_marked(
                     caption = next((c for c in child if _local(c.tag) == "caption"), None)
                     head = (inline(caption, depth + 1) + " ") if caption is not None else ""
                     body = content(child, depth + 1, skip_caption=True)
-                    # An item that opens with a paragraph keeps its text on the
-                    # mark's line (audit D9); one that opens with a nested list
-                    # keeps that list on its own lines.
+                    # An item keeps the start of its content on the mark's line
+                    # (audit D9); one that opens with a nested list keeps that
+                    # list on its own lines.
                     opened = body.lstrip(" \n")
                     if not opened.startswith((_INDENT, _BULLET)):
                         body = opened
@@ -158,8 +173,8 @@ def render_marked(
             index = table_index(node)
             if index is None:
                 return content(node, depth)
-            # Characters of the table outside its caption and cells belong to no
-            # table field, so they follow the mark here (audit D9).
+            # What the table holds outside its caption and cells is written in
+            # no cell or caption, so it follows the mark here (audit D9).
             rest = outside_cells(node, depth)
             tail = rest + "\n" if rest.strip() else ""
             return "\n" + f"[table: {index}]" + "\n" + tail
