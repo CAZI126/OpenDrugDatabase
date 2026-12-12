@@ -207,6 +207,10 @@ heading, Highlights excerpts or `<text>` shows, in source order. `place` says wh
 shows its `[image: ...]` mark: `{"in": "heading"}` (`heading_marked`), `{"in": "highlights",
 "index": i}`, `{"in": "tables", "index": n}` (a cell, caption or footnote of that table) or
 `{"in": "text"}` (`text_marked`); within one place the entries follow the marks in order.
+Since `odd-section-tables/1.6.0` (audit D9 review), an image inside a table but outside its
+caption, cells and footnotes is placed where that table's own mark shows (`text`, or the
+cell of an outer table), because its mark follows the `[table: N]` mark there; before, it
+was placed in that table though no field of it showed the mark.
 An entry also gives `referenced_object`, `status`, the figure's `xml_locator`, `caption`,
 `caption_marked` and `file` (the image file the figure's `<value>` names). A figure with no
 `<text>` has the caption `""`. The plain `caption` keeps a footnote's words in place, since a

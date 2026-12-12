@@ -176,4 +176,5 @@ def test_a_figure_with_no_caption_has_an_empty_one() -> None:
 
 
 def test_the_version_says_the_output_changed() -> None:
-    assert tables.TABLES_SCHEMA_VERSION == "odd-section-tables/1.5.0"
+    version = tables.TABLES_SCHEMA_VERSION.rsplit("/", 1)[1]
+    assert tuple(int(n) for n in version.split(".")) >= (1, 5, 0)

@@ -8,13 +8,9 @@ field of that table shows it (odd-section-tables/1.6.0).
 
 from __future__ import annotations
 
-import pytest
-
 from odd.core import tables
 from tests.core.test_marked_lists_and_tables import _layout
 from tests.core.test_section_images import _images, _media
-
-XFAIL = pytest.mark.xfail(strict=True, reason="audit D9 review: image place outside cells")
 
 
 def _place(text: str) -> dict:
@@ -22,7 +18,6 @@ def _place(text: str) -> dict:
     return images[0]["place"]
 
 
-@XFAIL
 def test_an_image_outside_the_cells_of_a_table_is_placed_in_the_text() -> None:
     place = _place(
         "<table><tbody><tr><td>c</td></tr></tbody>"
@@ -31,7 +26,6 @@ def test_an_image_outside_the_cells_of_a_table_is_placed_in_the_text() -> None:
     assert place == {"in": "text"}
 
 
-@XFAIL
 def test_an_image_in_a_row_but_outside_its_cells_is_placed_in_the_text() -> None:
     place = _place(
         '<table><tbody><tr><renderMultiMedia referencedObject="i"/><td>c</td></tr>'
@@ -40,7 +34,6 @@ def test_an_image_in_a_row_but_outside_its_cells_is_placed_in_the_text() -> None
     assert place == {"in": "text"}
 
 
-@XFAIL
 def test_an_image_outside_the_cells_of_a_table_nested_in_a_cell_is_placed_in_that_cell() -> None:
     place = _place(
         "<table><tbody><tr><td><table><tbody><tr><td>n</td></tr></tbody>"
@@ -87,6 +80,5 @@ def test_the_mark_shows_in_the_field_the_place_names() -> None:
     assert "[image: i]" in _layout(layout_xml)["text_marked"]
 
 
-@XFAIL
 def test_the_version_says_the_output_changed() -> None:
     assert tables.TABLES_SCHEMA_VERSION == "odd-section-tables/1.6.0"
