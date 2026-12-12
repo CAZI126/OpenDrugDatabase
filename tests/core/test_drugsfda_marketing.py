@@ -25,10 +25,6 @@ from tests.core.test_drugsfda import (
     stored_archive,
 )
 
-XFAIL = pytest.mark.xfail(
-    strict=True, reason="audit D4: marketing rows are not cited; a missing table reads as none"
-)
-
 
 def _archive(*, without: tuple[str, ...] = (), lookup: str | None = None) -> bytes:
     """The test archive, with some members left out or the lookup table replaced."""
@@ -53,7 +49,6 @@ def _find(tmp_path: Path, body: bytes) -> drugsfda.LinkResult:
     )
 
 
-@XFAIL
 def test_the_rows_a_marketing_status_was_read_from_are_cited(tmp_path: Path) -> None:
     result = _find(
         tmp_path,
@@ -74,7 +69,6 @@ def test_the_rows_a_marketing_status_was_read_from_are_cited(tmp_path: Path) -> 
     ]
 
 
-@XFAIL
 @pytest.mark.parametrize(
     ("member", "field"),
     [("Products.txt", "products"), ("Submissions.txt", "submissions")],
@@ -89,7 +83,6 @@ def test_a_missing_table_is_unknown_not_an_empty_list(
     assert member in (result.diagnostic or "")
 
 
-@XFAIL
 @pytest.mark.parametrize("member", ["MarketingStatus.txt", "MarketingStatus_Lookup.txt"])
 def test_a_missing_marketing_table_is_named(tmp_path: Path, member: str) -> None:
     result = _find(tmp_path, _archive(without=(member,)))
@@ -115,7 +108,6 @@ def test_a_table_with_no_matching_rows_is_still_an_empty_list(tmp_path: Path) ->
     assert result.facts["submissions"] == []
 
 
-@XFAIL
 def test_a_record_written_before_this_change_is_reported_as_an_older_version(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -132,3 +124,35 @@ def test_a_record_written_before_this_change_is_reported_as_an_older_version(
     assert any(
         "unverifiable_version" in check.message for check in report.checks if not check.ok
     )
+
+
+def test_an_index_counts_the_cited_marketing_rows_and_says_its_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_fixture_archive(monkeypatch, archive_bytes())
+    core = pipeline(tmp_path, xml_body=spl_with_application())
+    core.acquire("Eliquis", set_id=ELIQUIS_SET_ID)
+    index = core.extract(
+        ELIQUIS_SET_ID, ELIQUIS_VERSION, index_only=True, include_drugsfda=True
+    ).payload
+
+    counts = index["regulatory_index"]["matching_row_counts"]["NDA202155"]
+    assert counts["MarketingStatus.txt"] == counts["MarketingStatus_Lookup.txt"] == 1
+    assert core.verify(index).ok is True
+
+    del index["regulatory_index"]["record_version"]
+    report = core.verify(index)
+
+    assert report.ok is False
+    assert any(
+        "unverifiable_version" in check.message for check in report.checks if not check.ok
+    )
+
+
+def test_an_index_without_fda_rows_is_unchanged(tmp_path: Path) -> None:
+    core = pipeline(tmp_path)
+    core.acquire("Eliquis", set_id=ELIQUIS_SET_ID)
+    index = core.extract(ELIQUIS_SET_ID, ELIQUIS_VERSION, index_only=True).payload
+
+    assert "record_version" not in index["regulatory_index"]
+    assert core.verify(index).ok is True

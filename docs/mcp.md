@@ -192,6 +192,15 @@ different application. `drugs_fda.status` distinguishes three things, and
 | `NOT_PRESERVED` | no archive is preserved here, so there was nothing to read |
 | `UNKNOWN` | no `application_number` was supplied, so FDA was not consulted |
 
+Every FDA fact is cited by the archive row it was read from (`rows`): the application,
+product and submission rows, and, since `odd-drugsfda-record/2.0.0` (audit D4 in
+odd-tracker #54), the `MarketingStatus.txt` row and the `MarketingStatus_Lookup.txt` row a
+product's `marketing_status` is read from. A table missing from the preserved archive was
+never read, so its part of the record is `UNKNOWN` (for example `products: "UNKNOWN"`) and
+the link's `diagnostic` names the table; an empty list means the table was read to the end
+and states nothing for this application. An FDA record, or an index's FDA counts, written
+before this version is reported as `unverifiable_version`; rebuild it to verify it.
+
 ### `odd_verify_document`
 
 Does any of it still hold up against the preserved bytes?

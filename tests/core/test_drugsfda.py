@@ -185,6 +185,9 @@ def test_one_exactly_matching_application_is_reported_as_exact(tmp_path: Path) -
         "Applications.txt",
         "Products.txt",
         "Submissions.txt",
+        # The rows marketing_status is read from are cited too (audit D4).
+        "MarketingStatus.txt",
+        "MarketingStatus_Lookup.txt",
     }
 
 
