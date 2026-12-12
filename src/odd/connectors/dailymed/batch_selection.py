@@ -35,9 +35,10 @@ SELECTION_RULES = (
     "require one exact or deterministically normalized single-active-ingredient match",
     "require a current prescription product",
     "exclude repackaged, archived, non-human, OTC, combination, and unsupported products",
-    "prefer exact-name class, then higher numeric source version, then later publication date",
-    "treat equal top candidates from different set_ids as unresolved rather than "
-    "using response order",
+    "prefer exact-name class; within one set_id, then higher numeric source version, "
+    "then later publication date",
+    "treat top candidates from different set_ids as unresolved: source versions are "
+    "numbered per set_id and are not compared across labels",
     "sort all evidence by stable identity fields; lexical set_id is presentation order only",
 )
 
@@ -257,8 +258,16 @@ def classify_and_select_candidates(
             candidates=tuple(evidence),
         )
 
-    best_score = max(_selection_score(item) for item in acceptable)
-    winners = [item for item in acceptable if _selection_score(item) == best_score]
+    # The exact-name class compares across labels. Source versions are numbered
+    # per set_id, so they only break ties inside one label (audit D8).
+    best_class = max(_selection_score(item)[0] for item in acceptable)
+    top = [item for item in acceptable if _selection_score(item)[0] == best_class]
+    cross_label = len({_label_key(item) for item in top}) > 1
+    if cross_label:
+        winners = top
+    else:
+        best_score = max(_selection_score(item) for item in top)
+        winners = [item for item in top if _selection_score(item) == best_score]
     if len(winners) != 1:
         winner_ids = {item.set_id.casefold() for item in winners if item.set_id}
         status = (
@@ -292,8 +301,17 @@ def classify_and_select_candidates(
             selected_set_id=None,
             selected_source_version=None,
             selection_reason=(
-                f"{len(winners)} candidates remained equal after every authoritative tie-break; "
-                "lexical identity and response order are not used to claim a regulatory winner."
+                (
+                    f"{len(winners)} top-ranked candidates come from different set_ids; "
+                    "source versions are numbered per set_id and are not compared across "
+                    "labels, so a reviewer chooses the validation label."
+                )
+                if cross_label
+                else (
+                    f"{len(winners)} candidates remained equal after every authoritative "
+                    "tie-break; lexical identity and response order are not used to claim "
+                    "a regulatory winner."
+                )
             ),
             applied_rules=SELECTION_RULES,
             manual_review_required=True,
@@ -467,6 +485,12 @@ def _classify_candidate(
         rejection_reasons=reasons,
         duplicate_of_candidate_id=duplicate_of_candidate_id,
     )
+
+
+def _label_key(candidate: CandidateEvidence) -> str:
+    """One label: its set_id, or the candidate itself when no set_id is known."""
+
+    return candidate.set_id.casefold() if candidate.set_id else candidate.candidate_id
 
 
 def _selection_score(candidate: CandidateEvidence) -> tuple[int, int, int]:
