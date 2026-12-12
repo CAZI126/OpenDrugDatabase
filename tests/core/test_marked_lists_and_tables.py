@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from xml.etree import ElementTree
 
+import pytest
+
 from odd.core import tables
 from odd.core.markup import MARKUP_VERSION, plain_text
 from tests.core.test_markup import NS, _marked
@@ -85,3 +87,20 @@ def test_plain_text_is_unchanged() -> None:
 
 def test_the_markup_version_records_the_change() -> None:
     assert MARKUP_VERSION == "odd-markup/1.3.0"
+
+
+@pytest.mark.xfail(strict=True, reason="review of D9: a row inside an unlisted wrapper")
+def test_a_cell_inside_an_unlisted_wrapper_is_not_written_twice() -> None:
+    layout = _layout(
+        "<table><tbody><content><tr><td>Cell</td></tr></content>Loose</tbody></table>"
+    )
+    assert layout["tables"][0]["rows"][0]["cells"][0]["text_marked"] == "Cell"
+    assert layout["text_marked"] == "[table: 0]\nLoose"
+
+
+def test_a_footnote_outside_the_cells_shows_its_mark_and_keeps_its_body_in_the_table() -> None:
+    layout = _layout(
+        '<table><tbody><tr><td>Cell</td></tr></tbody><footnote ID="f9">Means.</footnote></table>'
+    )
+    assert layout["text_marked"] == "[table: 0]\n[footnote: f9]"
+    assert [f["text"] for f in layout["tables"][0]["footnotes"]] == ["Means."]
