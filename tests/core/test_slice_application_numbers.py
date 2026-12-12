@@ -18,7 +18,8 @@ from pathlib import Path
 import pytest
 
 from odd.core import selective
-from tests.core.test_drugsfda import archive_bytes, install_fixture_archive
+from tests.core.test_core_pipeline import ELIQUIS_SET_ID, pipeline
+from tests.core.test_drugsfda import archive_bytes, install_fixture_archive, spl_with_application
 from tests.core.test_selective import index_of, prepared, slice_of
 
 IN_LABEL = "NDA202155"
@@ -167,3 +168,55 @@ def test_the_slice_version_goes_up_so_an_older_slice_reads_as_stale(
     assert any(
         check.name == "slice_version" and not check.ok for check in report.checks
     )
+
+
+# -- review of PR #53 --------------------------------------------------------
+def test_a_stated_identifier_odd_does_not_link_is_unknown_not_absent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An OTC monograph ID is stated by the label even though ODD cannot link it."""
+
+    install_fixture_archive(monkeypatch, archive_bytes())
+    core = pipeline(tmp_path, xml_body=spl_with_application("M012"))
+    core.acquire("Eliquis", set_id=ELIQUIS_SET_ID)
+
+    payload = slice_of(core, (), include_drugsfda=True, application_numbers=("M012",))
+
+    assert statuses(payload) == {"M012": "UNKNOWN"}
+
+
+@pytest.mark.parametrize("drugsfda", [True, False])
+def test_asking_for_the_word_unknown_never_selects_the_placeholder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, drugsfda: bool
+) -> None:
+    install_fixture_archive(monkeypatch, archive_bytes())
+    core = prepared(tmp_path)
+
+    payload = slice_of(
+        core, (), include_drugsfda=drugsfda, application_numbers=("UNKNOWN",)
+    )
+
+    assert payload["regulatory_evidence"] == []
+    assert statuses(payload) == {"UNKNOWN": "NOT_IN_LABEL"}
+
+
+def test_a_blank_request_names_nothing_and_the_slice_still_verifies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_fixture_archive(monkeypatch, archive_bytes())
+    core = prepared(tmp_path, with_application=True)
+    code = a_present_code(core)
+
+    blank = slice_of(core, (code,), include_drugsfda=True, application_numbers=("  ",))
+    unnamed = slice_of(core, (code,), include_drugsfda=True)
+
+    assert blank == unnamed
+    assert core.verify(blank).ok is True
+
+
+def test_an_unstated_number_is_answered_in_upper_case(tmp_path: Path) -> None:
+    core = prepared(tmp_path, with_application=True)
+
+    payload = slice_of(core, (), application_numbers=("nda000001",))
+
+    assert statuses(payload) == {"NDA000001": "NOT_IN_LABEL"}

@@ -362,14 +362,8 @@ class CorePipeline:
             # Read the label's own application numbers whenever any are asked
             # for, so a number the label does not state is answered, not dropped.
             stated = None
-            if application_numbers:
-                label_root = parse_document_root(xml_bytes)
-                stated = tuple(
-                    reference.application_number
-                    for reference in extract_application_references(
-                        label_root, build_locator_map(label_root)
-                    )
-                )
+            if any(value.strip() for value in application_numbers):
+                stated = _stated_approval_ids(parse_document_root(xml_bytes))
             piece = build_slice_payload(
                 normalized,
                 raw,
@@ -706,10 +700,11 @@ class CorePipeline:
                     ),
                 )
             ]
-        if application_numbers:
+        wanted = {value.strip().casefold() for value in application_numbers if value.strip()}
+        if wanted:
             # Exact identity only. A prefix, a bare number, or a different
             # application type is a different application, so it matches nothing.
-            wanted = {value.strip().casefold() for value in application_numbers if value.strip()}
+            # A blank request names nothing, the same as the slice's own request.
             references = tuple(
                 reference
                 for reference in references
@@ -1539,6 +1534,26 @@ def _reverify_index_entry(
 
 
 _SLICE_PREFIX = "odd-core-evidence-slice/"
+
+
+def _stated_approval_ids(root: ElementTree.Element) -> tuple[str, ...]:
+    """Every approval identifier the label states, in any form (audit D5).
+
+    This is wider than the identifiers ODD can link: a form ODD does not link
+    (an OTC monograph ``M012``, say) is still stated by the label, so a request
+    for it must not be answered "the label does not state it".
+    """
+
+    found: set[str] = set()
+    for element in root.iter():
+        if not isinstance(element.tag, str) or element.tag.rsplit("}", 1)[-1] != "approval":
+            continue
+        for child in element:
+            if isinstance(child.tag, str) and child.tag.rsplit("}", 1)[-1] == "id":
+                extension = (child.attrib.get("extension") or "").strip().upper()
+                if extension:
+                    found.add(extension)
+    return tuple(sorted(found))
 
 
 def _reverify_section(

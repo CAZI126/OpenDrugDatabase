@@ -258,11 +258,12 @@ def build_slice_payload(
     itself named records the nearest named section it came with. Off, the slice
     is exactly what it has always been, byte for byte.
 
-    ``label_application_numbers`` are the application numbers the label itself
-    states, or ``None`` when they were not read. Every requested application
-    number gets an answer in ``completeness``: the link status when FDA rows
-    were cited for it, ``NOT_IN_LABEL`` when the label does not state it, and
-    ``UNKNOWN`` when the label states it but FDA was not consulted.
+    ``label_application_numbers`` are the approval identifiers the label itself
+    states, in any form, or ``None`` when they were not read. Every requested
+    application number gets an answer in ``completeness``: the link status when
+    the archive was consulted for it, ``NOT_IN_LABEL`` when the label does not
+    state it, and ``UNKNOWN`` when the label states it but no link was made
+    (FDA not consulted, or a form ODD does not link).
     """
 
     identity = raw.identity
@@ -284,12 +285,19 @@ def build_slice_payload(
     }
     present_locators = {section.source_locator for section in normalized.sections}
     sources = regulatory_sources or []
-    wanted_numbers = {value.strip().casefold() for value in requested_application_numbers}
+    wanted_numbers = {
+        value.strip().casefold() for value in requested_application_numbers if value.strip()
+    }
+    # The "label states no identifier" placeholder is not an application, so a
+    # request for the word UNKNOWN never selects it (audit D5).
     kept = [
         source
         for source in sources
         if not wanted_numbers
-        or str(source.get("application_number", "")).casefold() in wanted_numbers
+        or (
+            str(source.get("application_number", "")) != UNKNOWN
+            and str(source.get("application_number", "")).casefold() in wanted_numbers
+        )
     ]
     return {
         "schema_version": CORE_SLICE_SCHEMA_VERSION,
@@ -376,11 +384,12 @@ def _application_answers(
 ) -> dict[str, str]:
     """Answer for every requested application number, and for every cited one.
 
-    A number FDA rows were cited for keeps its link status, exactly as before. A
-    requested number with no cited rows is answered too, never dropped: the
-    label not stating it is ``NOT_IN_LABEL``; the label stating it while FDA was
-    not consulted (not asked, or no archive preserved) is ``UNKNOWN``. Matching
-    is case-blind, as the selection of rows is, so a number is answered once.
+    A number the archive was consulted for keeps its link status, exactly as
+    before. Any other requested number is answered too, never dropped: the label
+    not stating it is ``NOT_IN_LABEL``; the label stating it with no link made
+    (not asked, no archive preserved, or a form ODD does not link) is
+    ``UNKNOWN``. Matching is case-blind, as the selection of rows is, so a
+    number is answered once, under its upper-case spelling as the label's are.
     """
 
     answers = {
@@ -396,7 +405,7 @@ def _application_answers(
         if key in answered:
             continue
         answered.add(key)
-        answers[value] = (
+        answers[value.upper()] = (
             NOT_IN_LABEL if in_label is not None and key not in in_label else UNKNOWN
         )
     return answers
