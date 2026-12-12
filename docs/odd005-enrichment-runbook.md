@@ -114,7 +114,7 @@ version, extractor version, diagnostic, and operational retrieval time. Operatio
 part of canonical evidence or report identity.
 
 Contradictory non-UNKNOWN assertions collapse to `CONFLICT`; ODD never chooses the favorable one.
-An enrichment decision is complete only when:
+ODD-005 selects a validation label only when:
 
 1. the parent discovery is complete;
 2. every candidate is proven ineligible or has every required eligibility assertion;
@@ -195,7 +195,9 @@ the plan's candidate count, unique set IDs, minimum/maximum requests, maximum by
 endpoint list, and minimum delay before authorizing live access.
 
 If an execution stops at its budget, resume only the same run ID. New explicit limits apply to that
-execution segment and cannot erase earlier evidence:
+execution segment and cannot erase earlier evidence. A run started under another selection rule
+version (for example 1.0.0, before versions stopped being compared across labels) is not resumed;
+start a new observation instead. Its report can still be read:
 
 ```powershell
 odd --data-dir $Pilot --database $Database enrichment run `

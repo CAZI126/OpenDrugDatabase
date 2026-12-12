@@ -23,11 +23,6 @@ from tests.enrichment.test_enrichment_execution import _budget
 from tests.enrichment.test_evidence_extraction import _candidate, _complete_assertions
 from tests.odd005_support import odd005_service
 
-XFAIL = pytest.mark.xfail(
-    strict=True,
-    reason="audit D8 review: an old-rule run is resumed under the new rule",
-)
-
 
 def _decide(*candidates):
     extractor = CandidateEvidenceExtractor()
@@ -105,7 +100,6 @@ def _old_rule_run(tmp_path, monkeypatch, *, ranks, budget):
     return application, transport, run
 
 
-@XFAIL
 def test_a_run_started_under_the_old_rule_is_not_resumed_under_the_new_one(
     tmp_path, monkeypatch
 ) -> None:
