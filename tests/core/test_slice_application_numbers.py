@@ -21,10 +21,6 @@ from odd.core import selective
 from tests.core.test_drugsfda import archive_bytes, install_fixture_archive
 from tests.core.test_selective import index_of, prepared, slice_of
 
-XFAIL = pytest.mark.xfail(
-    reason="audit D5: a requested application number the label does not state vanishes",
-    strict=True,
-)
 IN_LABEL = "NDA202155"
 NOT_IN_LABEL = "NDA000001"
 
@@ -41,7 +37,6 @@ def statuses(payload: dict) -> dict:
     return payload["completeness"]["requested_application_numbers"]
 
 
-@XFAIL
 def test_a_number_the_label_does_not_state_reads_not_in_label(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -56,7 +51,6 @@ def test_a_number_the_label_does_not_state_reads_not_in_label(
     assert statuses(payload) == {NOT_IN_LABEL: "NOT_IN_LABEL"}
 
 
-@XFAIL
 def test_each_requested_number_gets_its_own_answer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -76,7 +70,6 @@ def test_each_requested_number_gets_its_own_answer(
     assert statuses(payload) == {IN_LABEL: "EXACT", NOT_IN_LABEL: "NOT_IN_LABEL"}
 
 
-@XFAIL
 def test_a_label_that_states_no_application_answers_not_in_label(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -88,7 +81,6 @@ def test_a_label_that_states_no_application_answers_not_in_label(
     assert statuses(payload) == {IN_LABEL: "NOT_IN_LABEL"}
 
 
-@XFAIL
 def test_without_drugsfda_a_stated_number_is_unknown_not_found(tmp_path: Path) -> None:
     """Not asking FDA is not FDA saying no; the label is still read for the number."""
 
@@ -100,7 +92,6 @@ def test_without_drugsfda_a_stated_number_is_unknown_not_found(tmp_path: Path) -
     assert statuses(payload) == {IN_LABEL: "UNKNOWN", NOT_IN_LABEL: "NOT_IN_LABEL"}
 
 
-@XFAIL
 def test_with_no_archive_preserved_a_stated_number_is_unknown(tmp_path: Path) -> None:
     core = prepared(tmp_path, with_application=True)
 
@@ -142,7 +133,6 @@ def test_asking_for_no_number_lists_what_the_label_states_as_before(
     assert statuses(payload) == {IN_LABEL: "EXACT"}
 
 
-@XFAIL
 def test_a_slice_answering_not_in_label_still_verifies(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -162,7 +152,6 @@ def test_a_slice_answering_not_in_label_still_verifies(
     assert report.ok is True, report.failures
 
 
-@XFAIL
 def test_the_slice_version_goes_up_so_an_older_slice_reads_as_stale(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

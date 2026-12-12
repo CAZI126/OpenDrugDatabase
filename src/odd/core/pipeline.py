@@ -359,6 +359,17 @@ class CorePipeline:
             path, status = self._keep(raw, index, "index.json", write=write)
             return EvidenceResult(payload=index, path=path, status=status)
         if slice_only:
+            # Read the label's own application numbers whenever any are asked
+            # for, so a number the label does not state is answered, not dropped.
+            stated = None
+            if application_numbers:
+                label_root = parse_document_root(xml_bytes)
+                stated = tuple(
+                    reference.application_number
+                    for reference in extract_application_references(
+                        label_root, build_locator_map(label_root)
+                    )
+                )
             piece = build_slice_payload(
                 normalized,
                 raw,
@@ -371,6 +382,7 @@ class CorePipeline:
                 regulatory_archive=archive_read or None,
                 section_payload=section_payload,
                 include_subsections=include_subsections,
+                label_application_numbers=stated,
             )
             name = f"slice-{slice_fingerprint(piece)}.json"
             path, status = self._keep(raw, piece, name, write=write)

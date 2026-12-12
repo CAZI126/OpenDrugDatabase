@@ -37,12 +37,16 @@ from odd.provenance.canonical import canonical_json_bytes
 from odd.provenance.hashing import sha256_bytes
 
 CORE_INDEX_SCHEMA_VERSION = "odd-core-index/1.0.0"
-CORE_SLICE_SCHEMA_VERSION = "odd-core-evidence-slice/1.5.0"
+CORE_SLICE_SCHEMA_VERSION = "odd-core-evidence-slice/1.6.0"
 
 COMPLETE = "COMPLETE"
 INCOMPLETE = "INCOMPLETE"
 FOUND = "FOUND"
 NOT_FOUND = "NOT_FOUND"
+# A requested application number the label itself does not state. ODD links
+# only the numbers a label states, so the FDA archive is never consulted for
+# such a number, and this is not the archive's NOT_FOUND (audit D5).
+NOT_IN_LABEL = "NOT_IN_LABEL"
 
 _INDEX_NOTE = (
     "This index states what the source contains. It carries no section text and no "
@@ -245,6 +249,7 @@ def build_slice_payload(
     regulatory_archive: dict[str, str] | None = None,
     section_payload: Any,
     include_subsections: bool = False,
+    label_application_numbers: tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
     """Return exactly the passages and FDA rows that were named, and nothing else.
 
@@ -252,6 +257,12 @@ def build_slice_payload(
     section also brings all of its descendants, and each descendant that was not
     itself named records the nearest named section it came with. Off, the slice
     is exactly what it has always been, byte for byte.
+
+    ``label_application_numbers`` are the application numbers the label itself
+    states, or ``None`` when they were not read. Every requested application
+    number gets an answer in ``completeness``: the link status when FDA rows
+    were cited for it, ``NOT_IN_LABEL`` when the label does not state it, and
+    ``UNKNOWN`` when the label states it but FDA was not consulted.
     """
 
     identity = raw.identity
@@ -351,14 +362,44 @@ def build_slice_payload(
             "regulatory_index": (
                 _regulatory_completeness(sources) if include_drugsfda else UNKNOWN
             ),
-            "requested_application_numbers": {
-                str(source.get("application_number", UNKNOWN)): str(
-                    source.get("link", {}).get("status", UNKNOWN)
-                )
-                for source in kept
-            },
+            "requested_application_numbers": _application_answers(
+                kept, requested_application_numbers, label_application_numbers
+            ),
         },
     }
+
+
+def _application_answers(
+    kept: list[dict[str, Any]],
+    requested: tuple[str, ...],
+    stated: tuple[str, ...] | None,
+) -> dict[str, str]:
+    """Answer for every requested application number, and for every cited one.
+
+    A number FDA rows were cited for keeps its link status, exactly as before. A
+    requested number with no cited rows is answered too, never dropped: the
+    label not stating it is ``NOT_IN_LABEL``; the label stating it while FDA was
+    not consulted (not asked, or no archive preserved) is ``UNKNOWN``. Matching
+    is case-blind, as the selection of rows is, so a number is answered once.
+    """
+
+    answers = {
+        str(source.get("application_number", UNKNOWN)): str(
+            source.get("link", {}).get("status", UNKNOWN)
+        )
+        for source in kept
+    }
+    answered = {number.casefold() for number in answers}
+    in_label = None if stated is None else {number.casefold() for number in stated}
+    for value in sorted({value.strip() for value in requested if value.strip()}):
+        key = value.casefold()
+        if key in answered:
+            continue
+        answered.add(key)
+        answers[value] = (
+            NOT_IN_LABEL if in_label is not None and key not in in_label else UNKNOWN
+        )
+    return answers
 
 
 def _descendants_of(

@@ -56,6 +56,15 @@ only as right as that tree; and the slice schema version did not change, so an
 ODD older than this switch reports such a slice as differing rather than as
 `unverifiable_version`.
 
+Every application number a slice is asked for (`--application-number`) gets an
+answer in `completeness.requested_application_numbers`. One FDA rows were cited
+for keeps its link status (`EXACT`, `NOT_FOUND`, ...). One the label itself does
+not state is `NOT_IN_LABEL`: ODD links only the numbers a label states, so the
+FDA archive was never consulted for it, which is different from the archive's
+`NOT_FOUND`. One the label states while FDA was not consulted (not asked, or no
+archive preserved) is `UNKNOWN`. Slices written before this answer existed are
+`odd-core-evidence-slice/1.5.0` and now report `unverifiable_version`.
+
 ODD does not select a drug, rank a manufacturer, adjudicate a medical claim, or
 guess a missing fact. What it has not confirmed it reports as `UNKNOWN`, and it
 never reports "not found" for a range it did not fully observe.
