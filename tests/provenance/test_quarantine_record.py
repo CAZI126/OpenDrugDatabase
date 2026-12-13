@@ -80,3 +80,41 @@ def test_the_same_failure_at_a_later_time_is_still_one_file(tmp_path: Path) -> N
     assert len(list(first.parent.glob("failure*.json"))) == 2
     # The first time a failure was seen is what stays on file.
     assert json.loads(first.read_text())["recorded_at"].startswith("2026-12-11")
+
+
+def test_explicit_record_id_cannot_mask_a_different_failure(tmp_path: Path) -> None:
+    # Derive the fallback filename in a separate store, then occupy it via the API.
+    reference = QuarantineStore(tmp_path / "reference")
+    _record(reference, error=ParserFailure("first"))
+    fallback = _record(reference, error=ParserFailure("second"))
+    record_id = fallback.stem.removeprefix("failure-")
+
+    store = QuarantineStore(tmp_path / "actual")
+    first = _record(store, error=ParserFailure("first"))
+    occupied = store.record(
+        set_id="abc",
+        source_version="1",
+        raw_sha256=HASH,
+        stage="ingestion",
+        error=ParserFailure("explicit"),
+        recorded_at=WHEN,
+        quarantine_record_id=record_id,
+    )
+    assert occupied.name == fallback.name
+    second = _record(store, error=ParserFailure("second"))
+    assert len({first, occupied, second}) == 3
+    assert json.loads(occupied.read_bytes())["diagnostic_message"] == "explicit"
+    assert json.loads(second.read_bytes())["diagnostic_message"] == "second"
+    assert _record(store, error=ParserFailure("second")) == second
+
+
+def test_damaged_fallback_is_preserved_but_never_returned(tmp_path: Path) -> None:
+    store = QuarantineStore(tmp_path)
+    _record(store, error=ParserFailure("first"))
+    damaged = _record(store, error=ParserFailure("second"))
+    damaged.write_bytes(b"truncated")
+    recovered = _record(store, error=ParserFailure("second"))
+    assert recovered != damaged
+    assert damaged.read_bytes() == b"truncated"
+    assert json.loads(recovered.read_bytes())["diagnostic_message"] == "second"
+    assert _record(store, error=ParserFailure("second")) == recovered
