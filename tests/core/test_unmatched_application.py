@@ -28,7 +28,6 @@ PRESENT_CODE = "34067-9"
 LABEL_NUMBER = "NDA202155"
 OTHER_NUMBER = "NDA999999"
 SLICE_FDA = ("--slice", "--include-drugsfda")
-_BEFORE_FIX = pytest.mark.xfail(strict=True, reason="fixed in the next commit")
 
 
 def _run(
@@ -70,13 +69,11 @@ def _extract(
 # --- the table ---------------------------------------------------------------
 
 
-@_BEFORE_FIX
 def test_the_table_has_a_row_for_an_application_filter_that_matched_nothing() -> None:
     text = TABLE.read_text(encoding="utf-8")
     assert "| run | `no_matching_applications`" in text
 
 
-@_BEFORE_FIX
 @pytest.mark.parametrize("pinned", [True, False])
 def test_the_outcome_for_no_matching_applications_is_transport_only(pinned: bool) -> None:
     outcome = outcome_for_result(
@@ -88,7 +85,6 @@ def test_the_outcome_for_no_matching_applications_is_transport_only(pinned: bool
 # --- matched nothing ---------------------------------------------------------
 
 
-@_BEFORE_FIX
 @pytest.mark.parametrize(
     "extra",
     [
@@ -112,7 +108,6 @@ def test_a_pinned_run_whose_application_filter_matches_nothing_is_not_success(
     assert out["evidence"]["regulatory_evidence"] == []
 
 
-@_BEFORE_FIX
 def test_a_label_that_names_no_application_matches_no_requested_number(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -129,7 +124,6 @@ def test_a_label_that_names_no_application_matches_no_requested_number(
     assert code == 2
 
 
-@_BEFORE_FIX
 def test_a_latest_mode_run_that_matched_no_application_also_says_so(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -172,7 +166,6 @@ def test_a_run_whose_checks_failed_stays_verification_failed(
     assert code == 1
 
 
-@_BEFORE_FIX
 def test_extract_whose_application_filter_matches_nothing_says_so(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

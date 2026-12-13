@@ -24,8 +24,9 @@ from odd.provenance.canonical import canonical_json_bytes
 
 # Neither success nor absence: the caller must narrow the identity, or the
 # official listing was not observed completely enough to answer. ``extract``
-# and ``run`` also use it when a section filter matched nothing (#54 K3), so a
-# script can tell "nothing matched" from an error (exit 1).
+# and ``run`` also use it when a section filter, or a slice's application-number
+# filter, matched nothing (#54 K3), so a script can tell "nothing matched" from
+# an error (exit 1).
 _UNRESOLVED_EXIT = 2
 
 
@@ -42,6 +43,20 @@ def _no_section_matched(arguments: argparse.Namespace, payload: dict[str, Any]) 
         return False
     block = payload.get("completeness") if arguments.slice_only else payload.get("extraction")
     return isinstance(block, dict) and block.get("returned_section_count") == 0
+
+
+def _no_application_matched(arguments: argparse.Namespace, payload: dict[str, Any]) -> bool:
+    """True when a slice asked for FDA rows by application number and got none."""
+
+    if getattr(arguments, "index_only", False) or not arguments.slice_only:
+        return False
+    if not arguments.include_drugsfda:
+        return False
+    if not any(value.strip() for value in arguments.application_number):
+        return False
+    # The same rule as for section codes: one requested number that matched is
+    # something matched; none matched is an empty answer (outcome table v3).
+    return payload.get("regulatory_evidence") == []
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -367,15 +382,20 @@ def _dispatch(
         )
         # A filter that matched nothing still writes its bundle, which says so;
         # the command must not call that a success either (#54 K3).
-        unmatched = _no_section_matched(arguments, evidence.payload)
+        if _no_section_matched(arguments, evidence.payload):
+            status = "no_matching_sections"
+        elif _no_application_matched(arguments, evidence.payload):
+            status = "no_matching_applications"
+        else:
+            status = "extracted"
         return (
             {
                 "evidence": evidence.payload,
                 "evidence_path": str(evidence.path),
                 "evidence_status": evidence.status,
-                "status": "no_matching_sections" if unmatched else "extracted",
+                "status": status,
             },
-            _UNRESOLVED_EXIT if unmatched else 0,
+            0 if status == "extracted" else _UNRESOLVED_EXIT,
         )
 
     if arguments.command == "batch":
@@ -441,6 +461,10 @@ def _dispatch(
         # The checks passed on a bundle with no section in it. Not a success
         # (outcome table v3, #54 K3): say so, the way extract does.
         return {**run, "status": "no_matching_sections"}, _UNRESOLVED_EXIT
+    if run["status"] == "verified" and _no_application_matched(arguments, run["evidence"]):
+        # A slice that asked for FDA rows by number and got none: the same kind of
+        # empty answer, so the same kind of outcome (outcome table v3).
+        return {**run, "status": "no_matching_applications"}, _UNRESOLVED_EXIT
     return run, 0 if run["status"] in {"verified", "indexed"} else 1
 
 
