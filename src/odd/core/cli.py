@@ -265,6 +265,16 @@ def _add_section_filters(parser: argparse.ArgumentParser) -> None:
 def main(argv: Sequence[str] | None = None, stream: TextIO | None = None) -> int:
     parser = build_parser()
     arguments = parser.parse_args(argv)
+    if any(
+        not value.strip()
+        for value in (
+            *(getattr(arguments, "section_code", None) or []),
+            *(getattr(arguments, "section_name", None) or []),
+        )
+    ):
+        # A blank value matches no section, yet the bundle records no filter, so
+        # the answer and its own re-check disagree (#54 K3). Stop before reading.
+        parser.error("--section-code and --section-name must not be blank")
     if getattr(arguments, "unii", None) is not None and getattr(arguments, "index_only", False):
         # --index-only skips verification, so a UNII check would be silently dropped.
         parser.error("--unii needs verification and cannot be combined with --index-only")

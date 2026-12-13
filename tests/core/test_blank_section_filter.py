@@ -18,7 +18,6 @@ from odd.core import cli
 from tests.core.test_core_pipeline import ELIQUIS_SET_ID, ELIQUIS_VERSION
 
 PINNED = ["--set-id", ELIQUIS_SET_ID, "--source-version", ELIQUIS_VERSION]
-XFAIL = pytest.mark.xfail(strict=True, reason="a blank section filter is not refused")
 
 BLANKS = [
     ("--section-code", ""),
@@ -31,7 +30,6 @@ BLANKS = [
 ]
 
 
-@XFAIL
 @pytest.mark.parametrize("command", ["extract", "run"])
 @pytest.mark.parametrize("extra", BLANKS)
 def test_a_blank_section_filter_is_an_input_error(
