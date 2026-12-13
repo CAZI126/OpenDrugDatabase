@@ -18,17 +18,14 @@ from tests.core.test_transport_outcome import PINNED, TABLE, _run_cli
 
 ABSENT_CODE = "00000-0"
 PRESENT_CODE = "34067-9"
-XFAIL = pytest.mark.xfail(strict=True, reason="run calls a filter that matched nothing verified")
 
 
-@XFAIL
 def test_the_table_has_a_row_for_a_run_that_matched_nothing() -> None:
     text = TABLE.read_text(encoding="utf-8")
     assert "| run | `no_matching_sections`" in text
     assert "Version 3" in text
 
 
-@XFAIL
 @pytest.mark.parametrize("pinned", [True, False])
 def test_the_outcome_for_no_matching_sections_is_transport_only(pinned: bool) -> None:
     outcome = outcome_for_result(
@@ -37,7 +34,6 @@ def test_the_outcome_for_no_matching_sections_is_transport_only(pinned: bool) ->
     assert outcome is TransportOutcome.TRANSPORT_ONLY
 
 
-@XFAIL
 @pytest.mark.parametrize(
     "extra",
     [
@@ -93,7 +89,6 @@ def test_an_index_only_run_is_still_indexed(
     assert code == 0
 
 
-@XFAIL
 def test_a_latest_mode_run_that_matched_nothing_also_says_so(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

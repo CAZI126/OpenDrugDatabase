@@ -24,8 +24,8 @@ from odd.provenance.canonical import canonical_json_bytes
 
 # Neither success nor absence: the caller must narrow the identity, or the
 # official listing was not observed completely enough to answer. ``extract``
-# also uses it when a section filter matched nothing (#54 K3), so a script can
-# tell "nothing matched" from an error (exit 1).
+# and ``run`` also use it when a section filter matched nothing (#54 K3), so a
+# script can tell "nothing matched" from an error (exit 1).
 _UNRESOLVED_EXIT = 2
 
 
@@ -415,6 +415,10 @@ def _dispatch(
     )
     if run["status"] in {"ambiguous", "unknown"}:
         return run, _UNRESOLVED_EXIT
+    if run["status"] == "verified" and _no_section_matched(arguments, run["evidence"]):
+        # The checks passed on a bundle with no section in it. Not a success
+        # (outcome table v3, #54 K3): say so, the way extract does.
+        return {**run, "status": "no_matching_sections"}, _UNRESOLVED_EXIT
     return run, 0 if run["status"] in {"verified", "indexed"} else 1
 
 

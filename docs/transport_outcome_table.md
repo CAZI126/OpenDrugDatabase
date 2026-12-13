@@ -2,7 +2,7 @@
 
 Sealed before implementation on 2026-12-05. Changing this table needs PO approval and a new seal.
 
-Version 2, approved by the PO on 2026-12-05 after an independent review found two gaps in version 1 (see the change log at the end).
+Version 3, approved by the PO on 2026-12-13. Version 2 was approved on 2026-12-05 after an independent review found two gaps in version 1 (see the change log at the end).
 
 ODD reports one of three outcomes for every core command result:
 
@@ -63,6 +63,7 @@ a timeout and an exhausted HTTP 429 retry (`network_failure`), and an invalid re
 | run | `verified`, set_id and source version both given by the caller | SUCCESS |
 | run | `verified`, set_id or source version not given (latest mode, A6) | TRANSPORT_ONLY |
 | run | `indexed` (no verification ran) | TRANSPORT_ONLY |
+| run | `no_matching_sections` (a `--section-code` or `--section-name` filter was given, and no section matched it) | TRANSPORT_ONLY |
 | run | `verification_failed` | FAIL |
 | any | a status not in this table | FAIL |
 
@@ -70,6 +71,11 @@ a timeout and an exhausted HTTP 429 retry (`network_failure`), and an invalid re
 
 A run that let DailyMed choose the version (no source version given) or the document (no set_id given) is at most TRANSPORT_ONLY,
 even when every check passed. Decided 2026-12-04. A later `verify` without a source version cannot turn such a result into SUCCESS.
+
+A run whose section filter matched nothing is not SUCCESS either (v3): the bundle holds no section, so a pinned and
+verified run would otherwise report SUCCESS for an answer that has nothing in it. It is TRANSPORT_ONLY, the same as `extract`,
+which writes the same bundle. A run whose checks failed stays `verification_failed` (FAIL); the stronger answer wins. A blank
+filter value is not a filter.
 
 An index carries no passages, so verifying it is at most TRANSPORT_ONLY, the same as `run --index-only`. Whether an artifact is an index
 is decided by its content (its index schema), not by the file name the caller typed.
@@ -87,3 +93,7 @@ is decided by its content (its index schema), not by the file name the caller ty
 - v2.1 (2026-12-05): wording only, to match the PO's approved meaning ("not an index", 目次でないとき). v2 named the file
   `index.json`; a second review showed that ` index.json` (with a space) or a renamed copy of an index still reached SUCCESS.
   v2 sha256 4fe546b9f2503a0d14ad05bb710b5e94386fab0b41bcb828c2c5ee7fdb67bce1.
+- v3 (2026-12-13): an audit (odd-tracker #54, K3) found that a pinned `run` whose section filter matched no section answered
+  `verified` and SUCCESS, for a bundle with no sections. `extract` already answers `no_matching_sections` for the same bundle.
+  Added the `run` / `no_matching_sections` row (TRANSPORT_ONLY) and the paragraph under Rule 3. Approved by the PO
+  (「表を直す」). v2.1 sha256 ddddd05a6fc949b74171a82f091048e065ba32985aae5bba8ee40372fee40e83.
