@@ -4,8 +4,8 @@
 builder, which matched no section with it but recorded the filter as empty.
 ``extract`` then answered ``extracted`` for a bundle with no section, and
 ``run`` failed its own re-check because the rebuilt bundle held every section.
-The command line now stops before anything is read or written, the way a blank
-``--application-number`` is refused (#37). Stored data and versions are unchanged.
+The command line now stops before anything is read or written, the way PR #37
+(not merged yet) refuses a blank ``--application-number``. Stored data and versions are unchanged.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ BLANKS = [
     ("--section-code", "34067-9", "--section-code", ""),
     ("--section-name", "INDICATIONS", "--section-name", " "),
     ("--slice", "--section-code", ""),
+    ("--index-only", "--section-name", " "),
 ]
 
 
