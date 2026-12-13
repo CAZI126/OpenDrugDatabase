@@ -43,10 +43,7 @@ def test_the_outcome_for_no_matching_sections_is_transport_only(pinned: bool) ->
         ("--slice", "--section-code", ABSENT_CODE),
         ("--slice", "--include-subsections", "--section-code", ABSENT_CODE),
         # A slice takes codes only, so a heading alone asks for sections and gets none.
-        pytest.param(
-            ("--slice", "--section-name", "INDICATIONS"),
-            marks=pytest.mark.xfail(strict=True, reason="a slice ignores the heading filter"),
-        ),
+        ("--slice", "--section-name", "INDICATIONS"),
     ],
 )
 def test_a_pinned_run_whose_filter_matches_nothing_is_not_success(

@@ -44,10 +44,7 @@ def run(tmp_path: Path, *extra: str) -> tuple[int, dict]:
         ("--slice", "--section-code", ABSENT_CODE),
         # A slice takes codes only, so a heading alone asks for sections and gets none
         # (returned_section_count is 0). Table v3 counts it as a filter that matched nothing.
-        pytest.param(
-            ("--slice", "--section-name", "INDICATIONS"),
-            marks=pytest.mark.xfail(strict=True, reason="a slice ignores the heading filter"),
-        ),
+        ("--slice", "--section-name", "INDICATIONS"),
     ],
 )
 def test_a_filter_that_matches_nothing_is_not_a_success(
