@@ -1077,6 +1077,7 @@ class CorePipeline:
                 )
                 continue
             text, replaced = decode_row(raw)
+            reason: str | None
             if text != row.get("row_raw_text") or sha256_bytes(
                 text.encode("utf-8")
             ) != row.get("row_sha256"):
@@ -1088,7 +1089,9 @@ class CorePipeline:
             elif replaced and sha256_bytes(raw) != row.get("row_bytes_sha256"):
                 reason = "the row's bytes differ from the bundle"
             else:
-                continue
+                reason = self._reread_header(archive_path, member, row)
+                if reason is None:
+                    continue
             failures.append(
                 {
                     "index": index,
@@ -1098,6 +1101,24 @@ class CorePipeline:
                 }
             )
         return failures
+
+    @staticmethod
+    def _reread_header(archive_path: Path, member: str, row: dict[str, Any]) -> str | None:
+        """Why the table header that names a row's columns differs, if it does (D10)."""
+
+        try:
+            raw = read_member_row_bytes(archive_path, member, 1)
+        except ODDError as exc:
+            return f"row could not be re-read: its table header: {exc.message}"
+        _, replaced = decode_row(raw)
+        if replaced != (row.get("header_replaced_sequences") or 0):
+            return (
+                "the row's table header: its undecodable bytes are not the ones "
+                "the bundle records"
+            )
+        if replaced and sha256_bytes(raw) != row.get("header_bytes_sha256"):
+            return "the row's table header bytes differ from the bundle"
+        return None
 
     def _recheck_link(
         self,

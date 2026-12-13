@@ -57,9 +57,9 @@ __all__ = [
     "DrugsFdaStore",
     "LANDING_PAGE_URL",
     "LinkResult",
+    "decode_row",
     "extract_application_references",
     "find_application",
-    "decode_row",
     "read_member_row",
     "read_member_row_bytes",
     "resolve_download",
@@ -417,12 +417,13 @@ _REPLACEMENT_BYTES = _REPLACEMENT.encode("utf-8")
 
 
 def decode_row(raw: bytes) -> tuple[str, int]:
-    """One archive line as text, and how many byte runs could not be decoded.
+    """One archive line as text, and how many replacement characters it needed.
 
-    The line's own end (CR, LF) is not part of it. A run of bytes that is not
-    UTF-8 becomes U+FFFD, as before (audit D10); the count says how many such
-    runs there were, so that the change is recorded rather than hidden. A
-    U+FFFD written in the source as UTF-8 is not counted.
+    The line's own end (CR, LF) is not part of it. Bytes that are not UTF-8
+    become U+FFFD, as before (audit D10): one for each ill-formed part, as
+    Python's ``errors="replace"`` decides. The count says how many were put in,
+    so that the change is recorded rather than hidden. A U+FFFD written in the
+    source as UTF-8 is not counted.
     """
 
     line = raw.rstrip(b"\r\n")
@@ -540,6 +541,7 @@ class _Row:
     values: dict[str, str]
     raw_bytes: bytes = b""
     replaced: int = 0
+    header_bytes: bytes = b""
     header_replaced: int = 0
 
 
@@ -552,7 +554,8 @@ def _matching_rows(
         return []
     result: list[_Row] = []
     with archive.open(member) as stream:
-        header_line, header_replaced = decode_row(stream.readline())
+        header_bytes = stream.readline().rstrip(b"\r\n")
+        header_line, header_replaced = decode_row(header_bytes)
         header = header_line.split("\t")
         for row_number, line in enumerate(stream, start=2):
             text, replaced = decode_row(line)
@@ -568,6 +571,7 @@ def _matching_rows(
                         values,
                         raw_bytes=line.rstrip(b"\r\n"),
                         replaced=replaced,
+                        header_bytes=header_bytes,
                         header_replaced=header_replaced,
                     )
                 )
@@ -614,6 +618,7 @@ def _row_payload(
         payload["row_bytes_sha256"] = sha256_bytes(row.raw_bytes)
     if row.header_replaced:
         payload["header_replaced_sequences"] = row.header_replaced
+        payload["header_bytes_sha256"] = sha256_bytes(row.header_bytes)
     return payload
 
 

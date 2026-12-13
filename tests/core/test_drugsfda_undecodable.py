@@ -86,6 +86,7 @@ def test_an_undecodable_header_is_recorded_on_its_rows(tmp_path: Path) -> None:
     )
 
     assert row["header_replaced_sequences"] == 1
+    assert row["header_bytes_sha256"] == sha256_bytes(header)
 
 
 def _bundle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: bytes):
@@ -144,7 +145,6 @@ def test_a_different_undecodable_byte_fails_verification(
     ]
 
 
-
 def test_mcp_linkage_shows_the_replacement(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -194,7 +194,6 @@ def test_a_changed_undecodable_byte_in_the_archive_fails_verification(
     assert "the row's bytes differ from the bundle" in [f["reason"] for f in report.failures]
 
 
-@pytest.mark.xfail(strict=True, reason="audit D10 review: header bytes are only counted")
 def test_a_changed_undecodable_byte_in_the_header_fails_verification(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -206,6 +205,6 @@ def test_a_changed_undecodable_byte_in_the_header_fails_verification(
     report = core.verify(swapped)
 
     assert report.ok is False
-    assert "the table header's bytes differ from the bundle" in [
+    assert "the row's table header bytes differ from the bundle" in [
         f["reason"] for f in report.failures
     ]

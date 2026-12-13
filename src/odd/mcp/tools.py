@@ -630,6 +630,7 @@ class OddTools:
                                 "row_replaced_sequences",
                                 "row_bytes_sha256",
                                 "header_replaced_sequences",
+                                "header_bytes_sha256",
                             )
                             if key in row
                         },
