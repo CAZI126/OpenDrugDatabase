@@ -74,10 +74,16 @@ def main() -> None:
     first = snapshot(responses, assertions)
     repeated = snapshot(tuple(responses), tuple(assertions))
     changed = snapshot((("response-a", "a" * 64), ("response-b", "c" * 64)), assertions)
-    reversed_order = snapshot(tuple(reversed(responses)), tuple(reversed(assertions)))
+    reversed_responses = tuple(reversed(responses))
+    reversed_assertions = tuple(reversed(assertions))
     if first != repeated or first == changed:
         raise SystemExit("ODD-005 snapshot identity is not exact-byte deterministic")
-    if first == reversed_order:
+    # Reversing both at once can hide an identifier that ignores one input.
+    if first in (
+        snapshot(reversed_responses, assertions),
+        snapshot(responses, reversed_assertions),
+        snapshot(reversed_responses, reversed_assertions),
+    ):
         raise SystemExit(
             "ODD-005 snapshot identity no longer reflects input order; "
             "re-check where EnrichmentService fixes that order"
