@@ -6,6 +6,7 @@ import re
 from xml.etree import ElementTree
 
 from odd.errors import MalformedXML, UnsupportedDocumentStructure
+from odd.xml_guard import parse_xml_without_doctype
 
 SPL_NAMESPACE = "urn:hl7-org:v3"
 Q = f"{{{SPL_NAMESPACE}}}"
@@ -23,7 +24,7 @@ def extract_section_xml_identifiers(xml_bytes: bytes) -> dict[str, str]:
             "SPL XML is unsupported while extracting section identifiers"
         )
     try:
-        root = ElementTree.fromstring(xml_bytes)
+        root = parse_xml_without_doctype(xml_bytes)
     except ElementTree.ParseError as exc:
         raise MalformedXML(
             f"malformed SPL XML while extracting section identifiers: {exc}"
