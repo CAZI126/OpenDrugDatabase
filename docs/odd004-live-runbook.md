@@ -129,7 +129,7 @@ options must precede `batch`:
 $Pilot = (Resolve-Path .\data).Path + "\live\odd004-pilot-20260808"
 $Database = "$Pilot\database\odd.sqlite3"
 
-odd --data-dir $Pilot --database $Database batch plan `
+odd-legacy --data-dir $Pilot --database $Database batch plan `
   --list us-top10-2023 --new-observation
 ```
 
@@ -137,15 +137,15 @@ Record the returned live run ID and inspect all ten decisions before later phase
 
 ```powershell
 $RunId = "<LIVE_BATCH_RUN_ID>"
-odd --data-dir $Pilot --database $Database batch plan --resume $RunId
-odd --data-dir $Pilot --database $Database batch fetch --run $RunId
-odd --data-dir $Pilot --database $Database batch ingest --run $RunId
-odd --data-dir $Pilot --database $Database batch verify --run $RunId
-odd --data-dir $Pilot --database $Database batch status --run $RunId
+odd-legacy --data-dir $Pilot --database $Database batch plan --resume $RunId
+odd-legacy --data-dir $Pilot --database $Database batch fetch --run $RunId
+odd-legacy --data-dir $Pilot --database $Database batch ingest --run $RunId
+odd-legacy --data-dir $Pilot --database $Database batch verify --run $RunId
+odd-legacy --data-dir $Pilot --database $Database batch status --run $RunId
 
-odd --data-dir $Pilot --database $Database batch report --run $RunId `
+odd-legacy --data-dir $Pilot --database $Database batch report --run $RunId `
   --format text --output "$Pilot\reports\report.txt"
-odd --data-dir $Pilot --database $Database batch report --run $RunId `
+odd-legacy --data-dir $Pilot --database $Database batch report --run $RunId `
   --format json --output "$Pilot\reports\report.json"
 ```
 
