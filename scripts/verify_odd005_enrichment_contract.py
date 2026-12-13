@@ -49,35 +49,45 @@ def main() -> None:
         for table in EXPECTED_TABLES:
             repository.table_count(table)
 
+    # The identifier hashes its inputs exactly as given, so it is the caller's
+    # job to put them in a fixed order: EnrichmentService sorts the response
+    # hashes and assertion identities before calling it. Check the three
+    # properties that hold here: identical inputs give the identical id, a
+    # changed hash gives a new id, and the same items in another order are not
+    # silently treated as the same snapshot. (#54 K10: the old "reordered" case
+    # sorted both inputs first, so it compared identical tuples.)
     parent_snapshots = ((1, "parent-snapshot"),)
-    first_responses = tuple(sorted((("response-b", "b" * 64), ("response-a", "a" * 64))))
-    reordered_responses = tuple(
-        sorted((("response-a", "a" * 64), ("response-b", "b" * 64)))
-    )
-    assertions = tuple(sorted(("assertion-b", "assertion-a")))
-    first = enrichment_snapshot_id(
-        parent_snapshots,
-        first_responses,
-        assertions,
-        extractor_version=ENRICHMENT_EXTRACTOR_VERSION,
-        extraction_rule_version=ENRICHMENT_RULE_VERSION,
-    )
-    reordered = enrichment_snapshot_id(
-        parent_snapshots,
-        reordered_responses,
-        assertions,
-        extractor_version=ENRICHMENT_EXTRACTOR_VERSION,
-        extraction_rule_version=ENRICHMENT_RULE_VERSION,
-    )
-    changed = enrichment_snapshot_id(
-        parent_snapshots,
-        tuple(sorted((("response-a", "a" * 64), ("response-b", "c" * 64)))),
-        assertions,
-        extractor_version=ENRICHMENT_EXTRACTOR_VERSION,
-        extraction_rule_version=ENRICHMENT_RULE_VERSION,
-    )
-    if first != reordered or first == changed:
+    responses = (("response-a", "a" * 64), ("response-b", "b" * 64))
+    assertions = ("assertion-a", "assertion-b")
+
+    def snapshot(
+        response_hashes: tuple[tuple[str, str], ...], assertion_identities: tuple[str, ...]
+    ) -> str:
+        return enrichment_snapshot_id(
+            parent_snapshots,
+            response_hashes,
+            assertion_identities,
+            extractor_version=ENRICHMENT_EXTRACTOR_VERSION,
+            extraction_rule_version=ENRICHMENT_RULE_VERSION,
+        )
+
+    first = snapshot(responses, assertions)
+    repeated = snapshot(tuple(responses), tuple(assertions))
+    changed = snapshot((("response-a", "a" * 64), ("response-b", "c" * 64)), assertions)
+    reversed_responses = tuple(reversed(responses))
+    reversed_assertions = tuple(reversed(assertions))
+    if first != repeated or first == changed:
         raise SystemExit("ODD-005 snapshot identity is not exact-byte deterministic")
+    # Reversing both at once can hide an identifier that ignores one input.
+    if first in (
+        snapshot(reversed_responses, assertions),
+        snapshot(responses, reversed_assertions),
+        snapshot(reversed_responses, reversed_assertions),
+    ):
+        raise SystemExit(
+            "ODD-005 snapshot identity no longer reflects input order; "
+            "re-check where EnrichmentService fixes that order"
+        )
 
     runbook = repository_root / "docs" / "odd005-enrichment-runbook.md"
     runbook_text = runbook.read_text(encoding="utf-8")
