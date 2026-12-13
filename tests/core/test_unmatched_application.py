@@ -124,6 +124,27 @@ def test_a_label_that_names_no_application_matches_no_requested_number(
     assert code == 2
 
 
+@pytest.mark.xfail(strict=True, reason="fixed in the next commit")
+@pytest.mark.parametrize("number", ["UNKNOWN", "unknown"])
+def test_the_placeholder_for_a_label_with_no_application_is_not_a_match(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, number: str
+) -> None:
+    # For such a label ODD keeps one row whose number reads UNKNOWN. An index
+    # lists that as its application number, so a caller may pass it back.
+    from tests.core.test_core_pipeline import ELIQUIS_XML
+
+    code, out = _run(
+        monkeypatch,
+        tmp_path,
+        (*SLICE_FDA, "--application-number", number),
+        xml_body=ELIQUIS_XML.read_bytes(),
+    )
+
+    assert out["status"] == "no_matching_applications"
+    assert out["transport_outcome"] == "TRANSPORT_ONLY"
+    assert code == 2
+
+
 def test_a_latest_mode_run_that_matched_no_application_also_says_so(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
