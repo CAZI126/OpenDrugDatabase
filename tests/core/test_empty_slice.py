@@ -20,7 +20,6 @@ from tests.core.test_core_pipeline import ELIQUIS_SET_ID, ELIQUIS_VERSION
 
 PINNED = ["--set-id", ELIQUIS_SET_ID, "--source-version", ELIQUIS_VERSION]
 MESSAGE = "--slice needs --section-code or --include-drugsfda"
-XFAIL = pytest.mark.xfail(strict=True, reason="a slice that asks for nothing is not refused")
 
 
 class _WentOn(Exception):
@@ -38,7 +37,6 @@ def _main(
     cli.main(["--data-dir", str(tmp_path / "data"), command, *drug, *PINNED, *extra])
 
 
-@XFAIL
 @pytest.mark.parametrize("command", ["extract", "run"])
 @pytest.mark.parametrize(
     "extra",

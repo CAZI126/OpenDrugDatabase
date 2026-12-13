@@ -275,6 +275,17 @@ def main(argv: Sequence[str] | None = None, stream: TextIO | None = None) -> int
         # A blank value matches no section, yet the bundle records no filter, so
         # the answer and its own re-check disagree (#54 K3). Stop before reading.
         parser.error("--section-code and --section-name must not be blank")
+    if (
+        getattr(arguments, "slice_only", False)
+        and not getattr(arguments, "index_only", False)
+        and not getattr(arguments, "section_code", None)
+        and not getattr(arguments, "section_name", None)
+        and not getattr(arguments, "include_drugsfda", False)
+    ):
+        # A slice returns only what it is asked for; asked for nothing, it is an
+        # empty answer that run would call a success (#54 K3). FDA rows come only
+        # with --include-drugsfda, so --application-number alone asks for none.
+        parser.error("--slice needs --section-code or --include-drugsfda")
     if getattr(arguments, "unii", None) is not None and getattr(arguments, "index_only", False):
         # --index-only skips verification, so a UNII check would be silently dropped.
         parser.error("--unii needs verification and cannot be combined with --index-only")
