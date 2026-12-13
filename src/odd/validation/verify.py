@@ -9,9 +9,14 @@ from typing import Any
 
 from odd.constants import MAPPING_VERSION, PARSER_VERSION, SCHEMA_VERSION
 from odd.errors import SourceNotFound
-from odd.models import SourceIdentity, VerificationCheck, VerificationResult
+from odd.models import (
+    NormalizedDocument,
+    SourceIdentity,
+    VerificationCheck,
+    VerificationResult,
+)
 from odd.parsers.spl.parser import SPLParser
-from odd.provenance.canonical import canonical_normalized_json_bytes
+from odd.provenance.canonical import canonical_json_bytes, canonical_normalized_json_bytes
 from odd.provenance.hashing import sha256_bytes
 from odd.provenance.section_hash import section_sha256
 from odd.storage.sqlite import SQLiteRepository
@@ -133,6 +138,7 @@ class Verifier:
 
         deterministic_ok = False
         deterministic_message = "raw source unavailable"
+        parsed: NormalizedDocument | None = None
         if raw_bytes is not None and raw_ok:
             versions_match = (
                 document["parser_version"] == PARSER_VERSION
@@ -155,9 +161,8 @@ class Verifier:
                         ),
                         raw_sha256=str(source["raw_sha256"]),
                     )
-                    reproduced = canonical_normalized_json_bytes(
-                        self.parser.parse(raw_bytes, identity)
-                    )
+                    parsed = self.parser.parse(raw_bytes, identity)
+                    reproduced = canonical_normalized_json_bytes(parsed)
                     stored = self.repository.get_normalized_bytes(document_id)
                     deterministic_ok = stored == reproduced
                     deterministic_message = (
@@ -174,6 +179,20 @@ class Verifier:
                 deterministic_message,
             )
         )
+        # The rows that show, get_sections and diffs serve are a second copy of
+        # the document. Compare them with the normalized document reproduced
+        # above; it equals the stored normalized_json only when that check passed
+        # (#54 K2).
+        if parsed is None or not deterministic_ok:
+            served_ok, served_message = False, "normalized document was not reproduced"
+        else:
+            try:
+                served_ok, served_message = _verify_served_read_model(
+                    parsed, document, self.repository.get_sections(document_id)
+                )
+            except Exception as exc:
+                served_ok, served_message = False, f"served read model check failed: {exc}"
+        checks.append(VerificationCheck("served_read_model", served_ok, served_message))
         return VerificationResult(
             document_id=document_id,
             ok=all(item.ok for item in checks),
@@ -199,3 +218,137 @@ def _verify_metadata(source: dict[str, Any]) -> tuple[bool, str]:
         return True, "immutable raw metadata matches the database source identity"
     except (OSError, KeyError, TypeError, json.JSONDecodeError) as exc:
         return False, f"raw metadata verification failed: {exc}"
+
+
+def _verify_served_read_model(
+    normalized: NormalizedDocument,
+    document: dict[str, Any],
+    sections: list[dict[str, Any]],
+) -> tuple[bool, str]:
+    """Compare the served document, product, concept and section rows."""
+
+    expected = _expected_read_model(normalized)
+    served = _served_read_model(document, sections)
+    differing = [
+        key
+        for key in expected
+        if canonical_json_bytes(expected[key]) != canonical_json_bytes(served[key])
+    ]
+    if differing:
+        return False, f"served rows differ from the normalized document: {', '.join(differing)}"
+    return True, f"served document and {len(sections)} section rows match the normalized document"
+
+
+def _expected_read_model(normalized: NormalizedDocument) -> dict[str, Any]:
+    document = normalized.document
+    mappings: dict[str, list[dict[str, Any]]] = {}
+    for mapping in normalized.semantic_mappings:
+        mappings.setdefault(mapping.section_id, []).append(
+            {
+                "normalized_concept": mapping.normalized_concept,
+                "mapping_method": mapping.mapping_method,
+                "mapping_version": mapping.mapping_version,
+                "confidence": mapping.confidence,
+                "deterministic_status": mapping.deterministic_status,
+            }
+        )
+    return {
+        "title": document.title,
+        "document_type": document.document_type,
+        "language": document.language,
+        "effective_date": document.effective_date.isoformat()
+        if document.effective_date
+        else None,
+        "source_instance_id": document.source_instance_id,
+        "generic_name": document.generic_name,
+        "brand_names": list(document.brand_names),
+        "dosage_forms": list(document.dosage_forms),
+        "routes": list(document.routes),
+        "active_ingredients": list(document.active_ingredients),
+        "versions": [document.parser_version, document.schema_version, document.mapping_version],
+        "products": [
+            {
+                "product_id": product.product_id,
+                "brand_name": product.brand_name,
+                "dosage_form": product.dosage_form,
+                "route": product.route,
+                "sequence_index": product.sequence_index,
+            }
+            for product in sorted(normalized.products, key=lambda item: item.sequence_index)
+        ],
+        "concept_statuses": sorted(
+            (
+                {
+                    "normalized_concept": item.normalized_concept,
+                    "status": item.status.value,
+                    "section_ids": list(item.section_ids),
+                }
+                for item in normalized.concept_statuses
+            ),
+            key=lambda item: str(item["normalized_concept"]),
+        ),
+        "sections": [
+            {
+                "section_id": section.section_id,
+                "sequence_index": section.sequence_index,
+                "source_section_code": section.source_section_code,
+                "original_heading": section.original_heading,
+                "original_text": section.original_text,
+                "section_sha256": section.section_sha256,
+                "source_locator": section.source_locator,
+                "parent_section_id": section.parent_section_id,
+                "depth": section.depth,
+                "content_status": section.content_status.value,
+                "structured_content": section.structured_content,
+                "semantic_mappings": sorted(
+                    mappings.get(section.section_id, []),
+                    key=lambda item: (
+                        str(item["normalized_concept"]),
+                        str(item["mapping_version"]),
+                    ),
+                ),
+            }
+            for section in sorted(normalized.sections, key=lambda item: item.sequence_index)
+        ],
+    }
+
+
+def _served_read_model(
+    document: dict[str, Any], sections: list[dict[str, Any]]
+) -> dict[str, Any]:
+    return {
+        "title": document["title"],
+        "document_type": document["document_type"],
+        "language": document["language"],
+        "effective_date": document["effective_date"],
+        "source_instance_id": document["source_instance_id"],
+        "generic_name": document["generic_name"],
+        "brand_names": document["brand_names"],
+        "dosage_forms": document["dosage_forms"],
+        "routes": document["routes"],
+        "active_ingredients": document["active_ingredients"],
+        "versions": [
+            document["parser_version"],
+            document["schema_version"],
+            document["mapping_version"],
+        ],
+        "products": document["products"],
+        "concept_statuses": document["concept_statuses"],
+        "sections": [
+            {
+                "section_id": item["section_id"],
+                "sequence_index": item["sequence_index"],
+                "source_section_code": item["source_section_code"],
+                "original_heading": item["original_heading"],
+                "original_text": item["original_text"],
+                "section_sha256": item["section_sha256"],
+                "source_locator": item["source_locator"],
+                "parent_section_id": item["parent_section_id"],
+                "depth": item["depth"],
+                "content_status": item["content_status"],
+                "structured_content": item["structured_content"],
+                "semantic_mappings": item["semantic_mappings"],
+            }
+            for item in sections
+        ],
+    }

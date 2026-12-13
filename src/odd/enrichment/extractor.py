@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 
 from odd.constants import ENRICHMENT_EXTRACTOR_VERSION, ENRICHMENT_RULE_VERSION
-from odd.errors import MalformedMetadata, MalformedXML
+from odd.errors import MalformedMetadata, MalformedXML, UnsupportedDocumentStructure
 from odd.models import CandidateEvidence
 from odd.models.enrichment import (
     CandidateDetailPage,
@@ -19,6 +19,7 @@ from odd.models.enrichment import (
 )
 from odd.provenance.hashing import sha256_bytes
 from odd.provenance.identifiers import evidence_assertion_id, evidence_identity
+from odd.xml_guard import parse_xml_without_doctype
 
 HUMAN_PRESCRIPTION_DOCUMENT_CODE = "34391-3"
 HUMAN_OTC_DOCUMENT_CODE = "34390-5"
@@ -279,7 +280,11 @@ class CandidateEvidenceExtractor:
         if b"<!DOCTYPE" in body.upper() or b"<!ENTITY" in body.upper():
             raise MalformedXML("SPL XML containing a DTD or entity declaration is rejected")
         try:
-            root = ET.fromstring(body)
+            root = parse_xml_without_doctype(body)
+        except UnsupportedDocumentStructure:
+            raise MalformedXML(
+                "SPL XML containing a DTD or entity declaration is rejected"
+            ) from None
         except ET.ParseError as exc:
             raise MalformedXML(f"SPL XML is malformed: {exc}") from exc
         raw_hash = sha256_bytes(body)
