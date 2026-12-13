@@ -82,11 +82,11 @@ primary evidence, and `odd catalog verify` checks it against raw manifests
 without parsing all XML files. A missing, damaged, or unsupported catalog is
 reported as a structured error rather than triggering an implicit scan.
 
-Four tools: `odd_find_documents`, `odd_get_section_index`,
-`odd_get_evidence_slice`, `odd_verify_document`. Several matching documents are
-all returned rather than chosen between, and what the sources do not state is
-`UNKNOWN`. ODD transports primary sources and the positions passages came from;
-it does not make medical judgements.
+Six tools: `odd_find_documents`, `odd_get_section_index`, `odd_find_in_document`,
+`odd_get_evidence_slice`, `odd_verify_document`, `odd_compose_answer`. Several
+matching documents are all returned rather than chosen between, and what the
+sources do not state is `UNKNOWN`. ODD transports primary sources and the
+positions passages came from; it does not make medical judgements.
 
 See [docs/mcp.md](docs/mcp.md) for the tool inputs and outputs and a worked
 Eliquis example.
@@ -186,33 +186,33 @@ packages: add it with `python -m pip install -e ".[mcp]"`.
 Fetch and ingest the current and historical genuine source versions:
 
 ```console
-odd fetch --drug apixaban --source-version 29
-odd ingest --set-id e9481622-7cc6-418a-acb6-c5450daae9b0 --source-version 29
-odd fetch --drug apixaban
-odd ingest --set-id e9481622-7cc6-418a-acb6-c5450daae9b0 --source-version 30
+odd-legacy fetch --drug apixaban --source-version 29
+odd-legacy ingest --set-id e9481622-7cc6-418a-acb6-c5450daae9b0 --source-version 29
+odd-legacy fetch --drug apixaban
+odd-legacy ingest --set-id e9481622-7cc6-418a-acb6-c5450daae9b0 --source-version 30
 ```
 
 Retrieve and verify normalized source data:
 
 ```console
-odd search apixaban
-odd show --document <DOCUMENT_ID>
-odd show --document <DOCUMENT_ID> --section drug_interactions
-odd verify --document <DOCUMENT_ID>
+odd-legacy search apixaban
+odd-legacy show --document <DOCUMENT_ID>
+odd-legacy show --document <DOCUMENT_ID> --section drug_interactions
+odd-legacy verify --document <DOCUMENT_ID>
 ```
 
 Inspect lineage and generate a temporal diff:
 
 ```console
-odd history --set-id e9481622-7cc6-418a-acb6-c5450daae9b0
-odd history apixaban
+odd-legacy history --set-id e9481622-7cc6-418a-acb6-c5450daae9b0
+odd-legacy history apixaban
 
-odd diff --set-id e9481622-7cc6-418a-acb6-c5450daae9b0 \
+odd-legacy diff --set-id e9481622-7cc6-418a-acb6-c5450daae9b0 \
   --from-version 29 --to-version 30
 
-odd diff --old-document <OLD_DOCUMENT_ID> --new-document <NEW_DOCUMENT_ID>
-odd diff --old-document <OLD_DOCUMENT_ID> --new-document <NEW_DOCUMENT_ID> --format json
-odd verify-diff --diff <DIFF_ID>
+odd-legacy diff --old-document <OLD_DOCUMENT_ID> --new-document <NEW_DOCUMENT_ID>
+odd-legacy diff --old-document <OLD_DOCUMENT_ID> --new-document <NEW_DOCUMENT_ID> --format json
+odd-legacy verify-diff --diff <DIFF_ID>
 ```
 
 The default diff is clearly labeled as a textual source diff, not clinical interpretation.
@@ -222,7 +222,7 @@ metadata. Verification failures and ambiguous or incomplete selectors return non
 Place isolated-storage options before the command:
 
 ```console
-odd --data-dir ./demo-data --database ./demo.sqlite3 history apixaban
+odd-legacy --data-dir ./demo-data --database ./demo.sqlite3 history apixaban
 ```
 
 Equivalent environment variables are `ODD_DATA_DIR` and `ODD_DATABASE_PATH`.
@@ -230,29 +230,29 @@ Equivalent environment variables are `ODD_DATA_DIR` and `ODD_DATABASE_PATH`.
 Inspect the ranked input, plan without downloading XML, and run or audit a batch:
 
 ```console
-odd utilization list
-odd utilization show --list us-top10-2023
-odd batch plan --list us-top10-2023
-odd batch fetch --list us-top10-2023
-odd batch ingest --list us-top10-2023
-odd batch verify --list us-top10-2023
-odd batch run --list us-top10-2023
-odd batch status --run <BATCH_RUN_ID>
-odd batch report --run <BATCH_RUN_ID>
-odd batch report --run <BATCH_RUN_ID> --format json
-odd candidates --ingredient albuterol
+odd-legacy utilization list
+odd-legacy utilization show --list us-top10-2023
+odd-legacy batch plan --list us-top10-2023
+odd-legacy batch fetch --list us-top10-2023
+odd-legacy batch ingest --list us-top10-2023
+odd-legacy batch verify --list us-top10-2023
+odd-legacy batch run --list us-top10-2023
+odd-legacy batch status --run <BATCH_RUN_ID>
+odd-legacy batch report --run <BATCH_RUN_ID>
+odd-legacy batch report --run <BATCH_RUN_ID> --format json
+odd-legacy candidates --ingredient albuterol
 ```
 
 Create a distinct live observation only with the explicit flag, then use its run ID for every
 later phase. Keep live source and database artifacts under an ignored local directory:
 
 ```console
-odd --data-dir ./data/live/odd004-pilot --database ./data/live/odd004-pilot/database/odd.sqlite3 batch plan --list us-top10-2023 --new-observation
-odd --data-dir ./data/live/odd004-pilot --database ./data/live/odd004-pilot/database/odd.sqlite3 batch plan --resume <LIVE_RUN_ID>
-odd --data-dir ./data/live/odd004-pilot --database ./data/live/odd004-pilot/database/odd.sqlite3 batch run --run <LIVE_RUN_ID>
-odd --data-dir ./data/live/odd004-pilot --database ./data/live/odd004-pilot/database/odd.sqlite3 batch status --run <LIVE_RUN_ID>
-odd --data-dir ./data/live/odd004-pilot --database ./data/live/odd004-pilot/database/odd.sqlite3 batch report --run <LIVE_RUN_ID> --format text --output ./data/live/odd004-pilot/reports/report.txt
-odd --data-dir ./data/live/odd004-pilot --database ./data/live/odd004-pilot/database/odd.sqlite3 batch report --run <LIVE_RUN_ID> --format json --output ./data/live/odd004-pilot/reports/report.json
+odd-legacy --data-dir ./data/live/odd004-pilot --database ./data/live/odd004-pilot/database/odd.sqlite3 batch plan --list us-top10-2023 --new-observation
+odd-legacy --data-dir ./data/live/odd004-pilot --database ./data/live/odd004-pilot/database/odd.sqlite3 batch plan --resume <LIVE_RUN_ID>
+odd-legacy --data-dir ./data/live/odd004-pilot --database ./data/live/odd004-pilot/database/odd.sqlite3 batch run --run <LIVE_RUN_ID>
+odd-legacy --data-dir ./data/live/odd004-pilot --database ./data/live/odd004-pilot/database/odd.sqlite3 batch status --run <LIVE_RUN_ID>
+odd-legacy --data-dir ./data/live/odd004-pilot --database ./data/live/odd004-pilot/database/odd.sqlite3 batch report --run <LIVE_RUN_ID> --format text --output ./data/live/odd004-pilot/reports/report.txt
+odd-legacy --data-dir ./data/live/odd004-pilot --database ./data/live/odd004-pilot/database/odd.sqlite3 batch report --run <LIVE_RUN_ID> --format json --output ./data/live/odd004-pilot/reports/report.json
 ```
 
 `--resume` never performs candidate discovery. Only another explicit `--new-observation` may
@@ -262,14 +262,14 @@ the operational run ID while retaining snapshot and decision evidence.
 Plan and run a bounded ODD-005 rank-1 enrichment canary on a verified copy of the ODD-004 parent:
 
 ```console
-odd --data-dir ./data/live/odd005-canary --database ./data/live/odd005-canary/database/odd.sqlite3 enrichment plan --parent-run <ODD004_RUN_ID> --ranks 1 --max-requests 806 --max-bytes 220000000 --timeout 30 --retry-limit 1 --rate-delay 0.30 --max-response-bytes 262144 --max-detail-pages 2 --max-tier2-candidates 0
-odd --data-dir ./data/live/odd005-canary --database ./data/live/odd005-canary/database/odd.sqlite3 enrichment run --parent-run <ODD004_RUN_ID> --new-observation --ranks 1 --parent-database-sha256 <ODD004_DB_SHA256> --max-tier 1 --max-requests 806 --max-bytes 220000000 --timeout 30 --retry-limit 1 --rate-delay 0.30 --max-response-bytes 262144 --max-detail-pages 2 --max-tier2-candidates 0
-odd --data-dir ./data/live/odd005-canary --database ./data/live/odd005-canary/database/odd.sqlite3 enrichment run --resume <ENRICHMENT_RUN_ID> --max-tier 1 --max-requests 806 --max-bytes 220000000 --timeout 30 --retry-limit 1 --rate-delay 0.30 --max-response-bytes 262144 --max-detail-pages 2 --max-tier2-candidates 0
-odd --data-dir ./data/live/odd005-canary --database ./data/live/odd005-canary/database/odd.sqlite3 enrichment status --run <ENRICHMENT_RUN_ID>
-odd --data-dir ./data/live/odd005-canary --database ./data/live/odd005-canary/database/odd.sqlite3 enrichment evidence --run <ENRICHMENT_RUN_ID> --rank 1
-odd --data-dir ./data/live/odd005-canary --database ./data/live/odd005-canary/database/odd.sqlite3 enrichment decisions --run <ENRICHMENT_RUN_ID> --rank 1
-odd --data-dir ./data/live/odd005-canary --database ./data/live/odd005-canary/database/odd.sqlite3 enrichment report --run <ENRICHMENT_RUN_ID> --format json --output ./data/live/odd005-canary/reports/report.json
-odd --data-dir ./data/live/odd005-canary --database ./data/live/odd005-canary/database/odd.sqlite3 enrichment verify --run <ENRICHMENT_RUN_ID>
+odd-legacy --data-dir ./data/live/odd005-canary --database ./data/live/odd005-canary/database/odd.sqlite3 enrichment plan --parent-run <ODD004_RUN_ID> --ranks 1 --max-requests 806 --max-bytes 220000000 --timeout 30 --retry-limit 1 --rate-delay 0.30 --max-response-bytes 262144 --max-detail-pages 2 --max-tier2-candidates 0
+odd-legacy --data-dir ./data/live/odd005-canary --database ./data/live/odd005-canary/database/odd.sqlite3 enrichment run --parent-run <ODD004_RUN_ID> --new-observation --ranks 1 --parent-database-sha256 <ODD004_DB_SHA256> --max-tier 1 --max-requests 806 --max-bytes 220000000 --timeout 30 --retry-limit 1 --rate-delay 0.30 --max-response-bytes 262144 --max-detail-pages 2 --max-tier2-candidates 0
+odd-legacy --data-dir ./data/live/odd005-canary --database ./data/live/odd005-canary/database/odd.sqlite3 enrichment run --resume <ENRICHMENT_RUN_ID> --max-tier 1 --max-requests 806 --max-bytes 220000000 --timeout 30 --retry-limit 1 --rate-delay 0.30 --max-response-bytes 262144 --max-detail-pages 2 --max-tier2-candidates 0
+odd-legacy --data-dir ./data/live/odd005-canary --database ./data/live/odd005-canary/database/odd.sqlite3 enrichment status --run <ENRICHMENT_RUN_ID>
+odd-legacy --data-dir ./data/live/odd005-canary --database ./data/live/odd005-canary/database/odd.sqlite3 enrichment evidence --run <ENRICHMENT_RUN_ID> --rank 1
+odd-legacy --data-dir ./data/live/odd005-canary --database ./data/live/odd005-canary/database/odd.sqlite3 enrichment decisions --run <ENRICHMENT_RUN_ID> --rank 1
+odd-legacy --data-dir ./data/live/odd005-canary --database ./data/live/odd005-canary/database/odd.sqlite3 enrichment report --run <ENRICHMENT_RUN_ID> --format json --output ./data/live/odd005-canary/reports/report.json
+odd-legacy --data-dir ./data/live/odd005-canary --database ./data/live/odd005-canary/database/odd.sqlite3 enrichment verify --run <ENRICHMENT_RUN_ID>
 ```
 
 Every enrichment plan and execution requires explicit request, byte, timeout, retry, pacing,
