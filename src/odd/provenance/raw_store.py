@@ -499,10 +499,17 @@ class QuarantineStore:
         # A different failure already holds that name (a later failure of the same
         # identity, or another set id that sanitizes to this directory). Keep both:
         # never overwrite the first, and never hand its file back as this record.
-        extra_path = directory / f"{diagnostic_path.stem}-{sha256_bytes(failure_key)[:16]}.json"
-        if not extra_path.exists():
-            _atomic_create(extra_path, content)
-        return extra_path
+        # An explicit record ID can occupy even the hash-suffixed name.
+        # Check every candidate after losing the atomic create, including retries.
+        stem = f"{diagnostic_path.stem}-{sha256_bytes(failure_key)[:16]}"
+        candidate = directory / f"{stem}.json"
+        index = 0
+        while not _atomic_create(candidate, content):
+            if _same_failure(candidate, failure_key):
+                return candidate
+            index += 1
+            candidate = directory / f"{stem}-{index}.json"
+        return candidate
 
 
 def _failure_key(diagnostic: dict[str, Any]) -> bytes:
