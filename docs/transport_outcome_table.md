@@ -64,13 +64,14 @@ a timeout and an exhausted HTTP 429 retry (`network_failure`), and an invalid re
 | run | `verified`, set_id and source version both given by the caller | SUCCESS |
 | run | `verified`, set_id or source version not given (latest mode, A6) | TRANSPORT_ONLY |
 | run | `indexed` (no verification ran) | TRANSPORT_ONLY |
-| run | `no_matching_sections` (a `--section-code` or `--section-name` filter was given, and no section matched it) | TRANSPORT_ONLY |
+| run | `no_matching_sections` (a `--section-code` or `--section-name` filter was given, and no section was returned) | TRANSPORT_ONLY |
 | run | `verification_failed` | FAIL |
 | any | a status not in this table | FAIL |
 
 A run whose section filter matched nothing (v3): the caller asked for sections and got none, so a pinned run whose checks
 passed would otherwise report SUCCESS for an answer with no section in it. It is TRANSPORT_ONLY in every mode, the same as
-`extract`, which writes the same kind of bundle. With `--slice`, which takes section codes only, a `--section-name` alone
+`extract`, which writes the same kind of bundle. This is the one TRANSPORT_ONLY row where the checks may all have passed:
+they passed on no section, so there is nothing to rely on. With `--slice`, which takes section codes only, a `--section-name` alone
 asks for sections and gets none, so it counts too. A run whose checks failed stays `verification_failed` (FAIL): the
 stronger answer wins. Blank filter values are not counted when deciding whether a filter was given.
 
@@ -98,5 +99,6 @@ is decided by its content (its index schema), not by the file name the caller ty
 - v3 (2026-12-13): an audit (odd-tracker #54, K3) found that a `run` whose section filter matched no section answered
   `verified` and exit 0 (SUCCESS when pinned), for a bundle with no sections. `extract` already answers
   `no_matching_sections` for the same kind of bundle. Added the `run` / `no_matching_sections` row (TRANSPORT_ONLY) and the
-  paragraph under Rule 2. Approved by the PO (「表を直す」).
+  paragraph under Rule 2. `--slice` with `--section-name` alone now also answers `no_matching_sections` (exit 2) for both
+  `run` and `extract`; before, `extract` said `extracted` (exit 0) for it. `extract` stays TRANSPORT_ONLY. Approved by the PO (「表を直す」).
   v2.1 sha256 ddddd05a6fc949b74171a82f091048e065ba32985aae5bba8ee40372fee40e83.

@@ -31,7 +31,7 @@ from tests.core.test_core_pipeline import (
 ROOT = Path(__file__).resolve().parents[2]
 TABLE = ROOT / "docs" / "transport_outcome_table.md"
 # Table v3, resealed 2026-12-13 with PO approval (odd-tracker #54 K3). A change needs PO approval.
-TABLE_SHA256 = "5b69ca1a42446b645b83b705956e6dcce44d06f7a118d35afb74684558eec8ba"
+TABLE_SHA256 = "ce97f5abff5b0545eac15bfe8d1633b9d4f5268c9dbadeeb84ed1162efdde3ac"
 ELIQUIS_XML = ROOT / "tests" / "fixtures" / "dailymed" / "apixaban_eliquis_v30.xml"
 OTHER_SET_ID = "d0000000-0000-4000-8000-00000000000d"
 
