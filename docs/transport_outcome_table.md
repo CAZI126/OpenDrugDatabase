@@ -81,7 +81,7 @@ application number and got no FDA source, so it answers `no_matching_application
 alike. A label that names no application matches no number, `UNKNOWN` included: the row ODD keeps for such a label, whose number
 reads `UNKNOWN`, is not a match. When no section matched either, the answer is
 `no_matching_sections`. As with section codes, a filter where at least one requested number matched is not this case. An
-index (`--index-only`) is not this case either: it lists the label's applications and is never SUCCESS.
+index (`--index-only`) is not this case either: an index is never SUCCESS, so this status would add nothing there.
 
 ## Rule 3: latest mode is never SUCCESS (A6)
 

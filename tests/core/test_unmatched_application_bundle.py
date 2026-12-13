@@ -6,16 +6,18 @@ Without ``--slice`` the same request built a whole bundle with no FDA source in
 it, and a pinned ``run`` still called that ``verified`` and SUCCESS. It is the
 same kind of empty answer, so it gets the same status, exit 2 and
 TRANSPORT_ONLY (outcome table v3, amended 2026-12-13 with the PO's approval,
-「直す」). An index is not covered: it lists the label's applications and is
-never SUCCESS anyway.
+「直す」). An index is not covered: it is never SUCCESS, so the status would add
+nothing there.
 """
 
 from __future__ import annotations
 
+import argparse
 from pathlib import Path
 
 import pytest
 
+from odd.core.cli import _no_application_matched
 from odd.core.outcome import TransportOutcome, outcome_for_result
 from tests.core.test_active_ingredient_unii import OTHER_UNII
 from tests.core.test_core_pipeline import ELIQUIS_SET_ID
@@ -155,6 +157,19 @@ def test_an_index_is_not_changed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 
     assert out["status"] == "indexed"
     assert code == 0
+
+
+@pytest.mark.parametrize("index_only", [True, False])
+def test_the_check_itself_leaves_an_index_out(index_only: bool) -> None:
+    # The run above would pass without the guard (an index answers "indexed", and
+    # its payload has no regulatory_sources), so test the guard directly.
+    arguments = argparse.Namespace(
+        index_only=index_only,
+        slice_only=False,
+        include_drugsfda=True,
+        application_number=[OTHER_NUMBER],
+    )
+    assert _no_application_matched(arguments, {"regulatory_sources": []}) is not index_only
 
 
 # --- matched something, or asked nothing: unchanged ------------------------------

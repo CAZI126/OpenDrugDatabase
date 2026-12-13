@@ -25,9 +25,9 @@ from odd.provenance.canonical import canonical_json_bytes
 
 # Neither success nor absence: the caller must narrow the identity, or the
 # official listing was not observed completely enough to answer. ``extract``
-# and ``run`` also use it when a section filter, or a slice's application-number
-# filter, matched nothing (#54 K3), so a script can tell "nothing matched" from
-# an error (exit 1).
+# and ``run`` also use it when a section filter, or an application-number filter
+# on a slice or a whole bundle, matched nothing (#54 K3), so a script can tell
+# "nothing matched" from an error (exit 1).
 _UNRESOLVED_EXIT = 2
 
 
@@ -50,7 +50,8 @@ def _no_application_matched(arguments: argparse.Namespace, payload: dict[str, An
     """True when a slice or a whole bundle asked for FDA rows by number and got none."""
 
     if getattr(arguments, "index_only", False):
-        # An index lists the label's applications; it is never SUCCESS anyway.
+        # An index is never SUCCESS (outcome table, Rule 3), so this status would add
+        # nothing there; it is left as it was.
         return False
     if not arguments.include_drugsfda:
         return False

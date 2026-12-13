@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parents[2]
 TABLE = ROOT / "docs" / "transport_outcome_table.md"
 # Table v3 as amended 2026-12-13, resealed with PO approval (odd-tracker #54 K3). A change
 # needs PO approval.
-TABLE_SHA256 = "45ea308d3196b791a4e2ad81b4606266561f9e0d4a1597a38e2a7de148be0099"
+TABLE_SHA256 = "a27dd09a163631757dba47522f8710e509c809dea340fa9dc678f2b3c8a04e38"
 ELIQUIS_XML = ROOT / "tests" / "fixtures" / "dailymed" / "apixaban_eliquis_v30.xml"
 OTHER_SET_ID = "d0000000-0000-4000-8000-00000000000d"
 
