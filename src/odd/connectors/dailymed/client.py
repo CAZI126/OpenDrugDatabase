@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from email.utils import parsedate_to_datetime
-from http.client import HTTPMessage
+from http.client import HTTPException, HTTPMessage
 from io import BytesIO
 from pathlib import PurePosixPath
 from typing import IO, TYPE_CHECKING, Any, Protocol, cast
@@ -53,6 +53,7 @@ MAX_TRANSPORT_RESPONSE_BYTES = MAX_XML_RESPONSE_BYTES
 DEFAULT_MAX_RETRIES = 2
 DEFAULT_RETRY_BACKOFF_SECONDS = 0.5
 DEFAULT_MAX_BACKOFF_SECONDS = 8.0
+_UTF8_BOM = b"\xef\xbb\xbf"
 DEFAULT_INTER_REQUEST_DELAY_SECONDS = 0.2
 LIVE_PAGE_SIZE = 100
 DETAIL_PAGE_SIZE = 100
@@ -152,14 +153,29 @@ class UrllibTransport:
                     headers={key.lower(): value for key, value in response.headers.items()},
                 )
         except HTTPError as exc:
-            body = exc.read(max_bytes + 1)
+            # Reading the error body is still part of the request: a failure here
+            # must reach retry and the attempt record as a NetworkFailure too.
+            try:
+                body = exc.read(max_bytes + 1)
+            except (TimeoutError, OSError, HTTPException) as read_error:
+                status = int(exc.code)
+                raise NetworkFailure(
+                    f"DailyMed error response could not be read: {read_error!r}",
+                    details={
+                        "url": url,
+                        "status_code": status,
+                        # Same retry rule as a readable error response.
+                        "transient": status == 429 or 500 <= status <= 599,
+                    },
+                ) from read_error
             return HTTPResponse(
                 status_code=int(exc.code),
                 url=exc.geturl(),
                 body=body,
                 headers={key.lower(): value for key, value in exc.headers.items()},
             )
-        except (TimeoutError, URLError, OSError) as exc:
+        except (TimeoutError, URLError, OSError, HTTPException) as exc:
+            # HTTPException covers a truncated body (IncompleteRead), not an OSError.
             raise NetworkFailure(
                 f"DailyMed request failed: {exc}", details={"url": url}
             ) from exc
@@ -1109,7 +1125,7 @@ def _validate_xml_representation(body: bytes, response: HTTPResponse) -> None:
         "transient": False,
         "url": response.url,
     }
-    if not body.lstrip().startswith(b"<"):
+    if not body.removeprefix(_UTF8_BOM).lstrip().startswith(b"<"):
         raise NetworkFailure(
             "DailyMed response declared XML but its bytes are not an XML representation",
             details=details,

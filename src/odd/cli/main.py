@@ -37,7 +37,7 @@ from odd.service import ODDService, create_service
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="odd",
+        prog="odd-legacy",
         description="Provenance-preserving DailyMed ingestion and temporal diff for ODD.",
     )
     parser.add_argument(
