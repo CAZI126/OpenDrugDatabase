@@ -65,7 +65,7 @@ a timeout and an exhausted HTTP 429 retry (`network_failure`), and an invalid re
 | run | `verified`, set_id or source version not given (latest mode, A6) | TRANSPORT_ONLY |
 | run | `indexed` (no verification ran) | TRANSPORT_ONLY |
 | run | `no_matching_sections` (a `--section-code` or `--section-name` filter was given, and no section was returned) | TRANSPORT_ONLY |
-| run | `no_matching_applications` (with `--slice --include-drugsfda`, an `--application-number` filter was given, and no FDA source for a requested number was returned) | TRANSPORT_ONLY |
+| run | `no_matching_applications` (with `--include-drugsfda`, with or without `--slice` but not `--index-only`, an `--application-number` filter was given, and no FDA source for a requested number was returned) | TRANSPORT_ONLY |
 | run | `verification_failed` | FAIL |
 | any | a status not in this table | FAIL |
 
@@ -76,11 +76,12 @@ whose checks all passed: part of what was asked for came back empty, so the answ
 asks for sections and gets none, so it counts too. A run whose checks failed stays `verification_failed` (FAIL): the
 stronger answer wins. Blank filter values are not counted when deciding whether a filter was given.
 
-A slice whose application-number filter matched nothing (v3, amended): the caller asked for FDA rows by application number and
-got no FDA source, so it answers `no_matching_applications` with exit 2, TRANSPORT_ONLY in every mode, for `run` and `extract`
+A slice or a whole bundle whose application-number filter matched nothing (v3, amended): the caller asked for FDA rows by
+application number and got no FDA source, so it answers `no_matching_applications` with exit 2, TRANSPORT_ONLY in every mode, for `run` and `extract`
 alike. A label that names no application matches no number, `UNKNOWN` included: the row ODD keeps for such a label, whose number
 reads `UNKNOWN`, is not a match. When no section matched either, the answer is
-`no_matching_sections`. As with section codes, a filter where at least one requested number matched is not this case.
+`no_matching_sections`. As with section codes, a filter where at least one requested number matched is not this case. An
+index (`--index-only`) is not this case either: it lists the label's applications and is never SUCCESS.
 
 ## Rule 3: latest mode is never SUCCESS (A6)
 
@@ -116,3 +117,6 @@ is decided by its content (its index schema), not by the file name the caller ty
   nothing that was asked for", which was not true when the sections matched and no number did. v3 was not yet on main, so it
   was amended rather than numbered v4. Approved by the PO (「表を直す」). v3 before the amendment:
   sha256 ce97f5abff5b0545eac15bfe8d1633b9d4f5268c9dbadeeb84ed1162efdde3ac.
+  The same day the row and its paragraph were widened to a whole bundle (no `--slice`), which had the same hole: a pinned
+  `run` answered `verified` and SUCCESS with no FDA source. An index stays out. Approved by the PO (「直す」). v3 before
+  this widening: sha256 bc202507ed5f2a8e2e1499b26f1f10e442f85c3e8cec2422635b36a3f6ccc451.

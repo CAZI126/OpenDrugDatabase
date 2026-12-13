@@ -47,15 +47,19 @@ def _no_section_matched(arguments: argparse.Namespace, payload: dict[str, Any]) 
 
 
 def _no_application_matched(arguments: argparse.Namespace, payload: dict[str, Any]) -> bool:
-    """True when a slice asked for FDA rows by application number and got none."""
+    """True when a slice or a whole bundle asked for FDA rows by number and got none."""
 
-    if getattr(arguments, "index_only", False) or not arguments.slice_only:
+    if getattr(arguments, "index_only", False):
+        # An index lists the label's applications; it is never SUCCESS anyway.
         return False
     if not arguments.include_drugsfda:
         return False
     if not any(value.strip() for value in arguments.application_number):
         return False
-    evidence = payload.get("regulatory_evidence")
+    # A slice keeps its FDA rows under regulatory_evidence, a whole bundle under
+    # regulatory_sources; the request and the rule are the same (outcome table v3).
+    key = "regulatory_evidence" if arguments.slice_only else "regulatory_sources"
+    evidence = payload.get(key)
     if not isinstance(evidence, list):
         return False
     # For a label that names no application ODD keeps one row whose number reads
@@ -472,8 +476,8 @@ def _dispatch(
         # (outcome table v3, #54 K3): say so, the way extract does.
         return {**run, "status": "no_matching_sections"}, _UNRESOLVED_EXIT
     if run["status"] == "verified" and _no_application_matched(arguments, run["evidence"]):
-        # A slice that asked for FDA rows by number and got none: the same kind of
-        # empty answer, so the same kind of outcome (outcome table v3).
+        # A slice or a whole bundle that asked for FDA rows by number and got none:
+        # the same kind of empty answer, so the same kind of outcome (outcome table v3).
         return {**run, "status": "no_matching_applications"}, _UNRESOLVED_EXIT
     return run, 0 if run["status"] in {"verified", "indexed"} else 1
 

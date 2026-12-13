@@ -30,13 +30,11 @@ from tests.core.test_unmatched_application import (
 )
 
 FDA = ("--include-drugsfda",)
-FIXED = pytest.mark.xfail(strict=True, reason="fixed in the next commit")
 
 
 # --- the table ---------------------------------------------------------------
 
 
-@FIXED
 def test_the_table_row_covers_a_whole_bundle_too() -> None:
     text = TABLE.read_text(encoding="utf-8")
     row = next(line for line in text.splitlines() if "| run | `no_matching_applications`" in line)
@@ -54,7 +52,6 @@ def test_the_outcome_for_no_matching_applications_is_still_transport_only(pinned
 # --- matched nothing ---------------------------------------------------------
 
 
-@FIXED
 @pytest.mark.parametrize(
     "extra",
     [
@@ -78,7 +75,6 @@ def test_a_pinned_whole_bundle_whose_application_filter_matches_nothing_is_not_s
     assert out["evidence"]["regulatory_sources"] == []
 
 
-@FIXED
 @pytest.mark.parametrize("number", [LABEL_NUMBER, "UNKNOWN", "unknown"])
 def test_a_label_that_names_no_application_matches_no_number_in_a_whole_bundle(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, number: str
@@ -98,7 +94,6 @@ def test_a_label_that_names_no_application_matches_no_number_in_a_whole_bundle(
     assert code == 2
 
 
-@FIXED
 def test_a_latest_mode_whole_bundle_that_matched_no_application_also_says_so(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -114,7 +109,6 @@ def test_a_latest_mode_whole_bundle_that_matched_no_application_also_says_so(
     assert code == 2
 
 
-@FIXED
 def test_extract_of_a_whole_bundle_whose_application_filter_matches_nothing_says_so(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
