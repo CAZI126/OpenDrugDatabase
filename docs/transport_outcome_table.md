@@ -72,7 +72,7 @@ a timeout and an exhausted HTTP 429 retry (`network_failure`), and an invalid re
 A run whose section filter matched nothing (v3): the caller asked for sections and got none, so a pinned run whose checks
 passed would otherwise report SUCCESS for an answer with no section in it. It is TRANSPORT_ONLY in every mode, the same as
 `extract`, which writes the same kind of bundle. This row and `no_matching_applications` stay TRANSPORT_ONLY even for a pinned run
-whose checks all passed: the checks passed on nothing that was asked for, so there is nothing to rely on. With `--slice`, which takes section codes only, a `--section-name` alone
+whose checks all passed: part of what was asked for came back empty, so the answer is not the whole of what was asked. With `--slice`, which takes section codes only, a `--section-name` alone
 asks for sections and gets none, so it counts too. A run whose checks failed stays `verification_failed` (FAIL): the
 stronger answer wins. Blank filter values are not counted when deciding whether a filter was given.
 
@@ -112,6 +112,7 @@ is decided by its content (its index schema), not by the file name the caller ty
 - v3 amendment (2026-12-13): an independent review found that `--slice --include-drugsfda --application-number` with a number
   the label does not name returned a slice with no FDA source, and a pinned `run` answered `verified` and SUCCESS for it. Added
   the `run` / `no_matching_applications` row (TRANSPORT_ONLY) and its paragraph under Rule 2, and reworded "the one
-  TRANSPORT_ONLY row where the checks may all have passed", which was not true (latest mode is another). v3 was not yet on main, so it
+  TRANSPORT_ONLY row where the checks may all have passed", which was not true (latest mode is another), and "the checks passed on
+  nothing that was asked for", which was not true when the sections matched and no number did. v3 was not yet on main, so it
   was amended rather than numbered v4. Approved by the PO (「表を直す」). v3 before the amendment:
   sha256 ce97f5abff5b0545eac15bfe8d1633b9d4f5268c9dbadeeb84ed1162efdde3ac.
