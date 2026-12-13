@@ -32,9 +32,10 @@ from odd.core.drugsfda import (
     ArchiveSnapshot,
     DrugsFdaStore,
     Occurrence,
+    decode_row,
     extract_application_references,
     find_application,
-    read_member_row,
+    read_member_row_bytes,
     resolve_download,
     retrieve_archive,
 )
@@ -1069,23 +1070,33 @@ class CorePipeline:
                 failures.append({"index": index, "reason": "row evidence has no row number"})
                 continue
             try:
-                text = read_member_row(archive_path, member, number)
+                raw = read_member_row_bytes(archive_path, member, number)
             except ODDError as exc:
                 failures.append(
                     {"index": index, "reason": f"row could not be re-read: {exc.message}"}
                 )
                 continue
+            text, replaced = decode_row(raw)
             if text != row.get("row_raw_text") or sha256_bytes(
                 text.encode("utf-8")
             ) != row.get("row_sha256"):
-                failures.append(
-                    {
-                        "index": index,
-                        "reason": "the row at this locator differs from the bundle",
-                        "row_number": number,
-                        "zip_member": member,
-                    }
-                )
+                reason = "the row at this locator differs from the bundle"
+            elif replaced != (row.get("row_replaced_sequences") or 0):
+                # Replaced bytes compare equal as text, so the count and the
+                # bytes themselves are compared too (audit D10).
+                reason = "the row's undecodable bytes are not the ones the bundle records"
+            elif replaced and sha256_bytes(raw) != row.get("row_bytes_sha256"):
+                reason = "the row's bytes differ from the bundle"
+            else:
+                continue
+            failures.append(
+                {
+                    "index": index,
+                    "reason": reason,
+                    "row_number": number,
+                    "zip_member": member,
+                }
+            )
         return failures
 
     def _recheck_link(

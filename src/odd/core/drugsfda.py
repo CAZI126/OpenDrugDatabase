@@ -59,7 +59,9 @@ __all__ = [
     "LinkResult",
     "extract_application_references",
     "find_application",
+    "decode_row",
     "read_member_row",
+    "read_member_row_bytes",
     "resolve_download",
     "retrieve_archive",
 ]
@@ -410,15 +412,36 @@ def extract_application_references(
     )
 
 
-def read_member_row(archive_path: Path, member: str, row_number: int) -> str:
-    """Re-read one row from a preserved archive by member name and row number."""
+_REPLACEMENT = "\ufffd"
+_REPLACEMENT_BYTES = _REPLACEMENT.encode("utf-8")
+
+
+def decode_row(raw: bytes) -> tuple[str, int]:
+    """One archive line as text, and how many byte runs could not be decoded.
+
+    The line's own end (CR, LF) is not part of it. A run of bytes that is not
+    UTF-8 becomes U+FFFD, as before (audit D10); the count says how many such
+    runs there were, so that the change is recorded rather than hidden. A
+    U+FFFD written in the source as UTF-8 is not counted.
+    """
+
+    line = raw.rstrip(b"\r\n")
+    try:
+        return line.decode("utf-8"), 0
+    except UnicodeDecodeError:
+        text = line.decode("utf-8", errors="replace")
+        return text, text.count(_REPLACEMENT) - line.count(_REPLACEMENT_BYTES)
+
+
+def read_member_row_bytes(archive_path: Path, member: str, row_number: int) -> bytes:
+    """Re-read one row's bytes, without its line end, by member name and row number."""
 
     try:
         with zipfile.ZipFile(archive_path) as archive:
             with archive.open(member) as stream:
                 for current, line in enumerate(stream, start=1):
                     if current == row_number:
-                        return line.decode("utf-8", errors="replace").rstrip("\r\n")
+                        return line.rstrip(b"\r\n")
     except (OSError, KeyError, zipfile.BadZipFile) as exc:
         raise MalformedArchive(
             f"preserved Drugs@FDA archive could not be read: {exc}",
@@ -428,6 +451,12 @@ def read_member_row(archive_path: Path, member: str, row_number: int) -> str:
         "the recorded row number is beyond the end of this archive member",
         details={"member": member, "row_number": row_number},
     )
+
+
+def read_member_row(archive_path: Path, member: str, row_number: int) -> str:
+    """Re-read one row from a preserved archive by member name and row number."""
+
+    return decode_row(read_member_row_bytes(archive_path, member, row_number))[0]
 
 
 def find_application(
@@ -509,6 +538,9 @@ class _Row:
     row_number: int
     raw_text: str
     values: dict[str, str]
+    raw_bytes: bytes = b""
+    replaced: int = 0
+    header_replaced: int = 0
 
 
 def _matching_rows(
@@ -520,15 +552,25 @@ def _matching_rows(
         return []
     result: list[_Row] = []
     with archive.open(member) as stream:
-        header_line = stream.readline().decode("utf-8", errors="replace").rstrip("\r\n")
+        header_line, header_replaced = decode_row(stream.readline())
         header = header_line.split("\t")
         for row_number, line in enumerate(stream, start=2):
-            text = line.decode("utf-8", errors="replace").rstrip("\r\n")
+            text, replaced = decode_row(line)
             if not text:
                 continue
             values = dict(zip(header, text.split("\t"), strict=False))
             if predicate(values):
-                result.append(_Row(member, row_number, text, values))
+                result.append(
+                    _Row(
+                        member,
+                        row_number,
+                        text,
+                        values,
+                        raw_bytes=line.rstrip(b"\r\n"),
+                        replaced=replaced,
+                        header_replaced=header_replaced,
+                    )
+                )
     return result
 
 
@@ -556,7 +598,7 @@ def _same_appl_no(values: dict[str, str], reference: ApplicationReference) -> bo
 def _row_payload(
     table: str, row: _Row, archive_sha256: str, archive_raw_path: str
 ) -> dict[str, Any]:
-    return {
+    payload: dict[str, Any] = {
         "archive_raw_path": archive_raw_path,
         "archive_sha256": archive_sha256,
         "row_number": row.row_number,
@@ -565,6 +607,14 @@ def _row_payload(
         "table_name": table,
         "zip_member": row.table,
     }
+    # Only a row that needed replacing carries these (audit D10), so a row
+    # that decodes cleanly is recorded exactly as before.
+    if row.replaced:
+        payload["row_replaced_sequences"] = row.replaced
+        payload["row_bytes_sha256"] = sha256_bytes(row.raw_bytes)
+    if row.header_replaced:
+        payload["header_replaced_sequences"] = row.header_replaced
+    return payload
 
 
 def _facts(

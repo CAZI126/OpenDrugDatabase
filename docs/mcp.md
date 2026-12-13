@@ -218,6 +218,12 @@ FDA link, so a slice and a verification cannot disagree about it. `drugs_fda_lin
 then reports `archive_path`, `archive_sha256_expected` against
 `archive_sha256_actual`, `exact_match_status`, `matched_application_number`, each
 cited row's `zip_member`, `row_number` and `row_sha256`, and its own `result`.
+A Drugs@FDA line that is not valid UTF-8 is still read, with each undecodable run of bytes
+shown as U+FFFD, but the row then also records `row_replaced_sequences` (how many runs were
+replaced) and `row_bytes_sha256` (the digest of the line's own bytes), and
+`header_replaced_sequences` when its table's header needed replacing (audit D10 in
+odd-tracker #54). Re-verification compares those bytes too, so a changed byte that reads as
+the same U+FFFD is caught. A row that decodes cleanly carries none of these fields.
 With no archive preserved, that half is `NOT_PRESERVED` and the label's own
 verification stands on its own rather than being dragged down with it.
 

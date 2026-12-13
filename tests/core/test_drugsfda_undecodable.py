@@ -27,8 +27,6 @@ from tests.core.test_drugsfda import (
     stored_archive,
 )
 
-XFAIL = pytest.mark.xfail(strict=True, reason="audit D10: undecodable bytes are hidden")
-
 LATIN1_ROW = b"202155\tNDA\t\tSOCI\xc9T\xc9 PHARMA"
 
 
@@ -55,7 +53,6 @@ def _application_row(tmp_path: Path, body: bytes) -> dict:
     return next(r for r in result.rows if r["table_name"] == "Applications.txt")
 
 
-@XFAIL
 def test_a_row_with_undecodable_bytes_records_them(tmp_path: Path) -> None:
     row = _application_row(tmp_path, _with_applications(LATIN1_ROW))
 
@@ -80,7 +77,6 @@ def test_a_replacement_character_written_in_the_source_is_not_counted(tmp_path: 
     assert "row_replaced_sequences" not in row
 
 
-@XFAIL
 def test_an_undecodable_header_is_recorded_on_its_rows(tmp_path: Path) -> None:
     header = APPLICATIONS_HEADER.encode() + b"\tNOTE\xff"
     row = _application_row(
@@ -113,7 +109,6 @@ def test_a_bundle_with_a_recorded_replacement_verifies(
     assert report.ok is True, [c for c in report.checks if not c.ok]
 
 
-@XFAIL
 def test_a_bundle_that_hides_the_replacement_fails_verification(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -125,10 +120,11 @@ def test_a_bundle_that_hides_the_replacement_fails_verification(
     report = core.verify(payload)
 
     assert report.ok is False
-    assert any("row" in str(item.get("reason", "")) for item in report.failures)
+    assert [item["reason"] for item in report.failures] == [
+        "the row's undecodable bytes are not the ones the bundle records"
+    ]
 
 
-@XFAIL
 def test_a_different_undecodable_byte_fails_verification(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -141,4 +137,27 @@ def test_a_different_undecodable_byte_fails_verification(
     report = core.verify(payload)
 
     assert report.ok is False
-    assert any("row" in str(item.get("reason", "")) for item in report.failures)
+    assert [item["reason"] for item in report.failures] == [
+        "the row's bytes differ from the bundle"
+    ]
+
+
+
+def test_mcp_linkage_shows_the_replacement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.mcp.test_tools import tools
+
+    install_fixture_archive(monkeypatch, _with_applications(LATIN1_ROW))
+    surface = tools(tmp_path, with_application=True)
+    surface.pipeline.extract(ELIQUIS_SET_ID, ELIQUIS_VERSION, include_drugsfda=True)
+
+    result = surface.verify_document(ELIQUIS_SET_ID, application_number="NDA202155")
+
+    assert result["result"] == "VERIFIED"
+    rows = result["drugs_fda_linkage"]["rows"]
+    replaced = [r for r in rows if "row_replaced_sequences" in r]
+    assert [(r["zip_member"], r["row_replaced_sequences"]) for r in replaced] == [
+        ("Applications.txt", 2)
+    ]
+    assert replaced[0]["row_bytes_sha256"] == sha256_bytes(LATIN1_ROW)
