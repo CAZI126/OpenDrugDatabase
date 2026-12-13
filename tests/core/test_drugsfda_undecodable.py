@@ -10,6 +10,8 @@ compares those bytes. A row that decodes cleanly is recorded as before.
 from __future__ import annotations
 
 import io
+import json
+import shutil
 import zipfile
 from pathlib import Path
 
@@ -161,3 +163,49 @@ def test_mcp_linkage_shows_the_replacement(
         ("Applications.txt", 2)
     ]
     assert replaced[0]["row_bytes_sha256"] == sha256_bytes(LATIN1_ROW)
+
+
+def _swap_archive(core, payload: dict, other: bytes) -> dict:
+    """Preserve ``other`` properly and point the bundle at it, as if it were cited."""
+
+    source = payload["regulatory_sources"][0]
+    old, new = source["archive"]["raw_sha256"], sha256_bytes(other)
+    here = core.data_root / source["archive"]["raw_path"]
+    there = here.parent.parent / new
+    shutil.copytree(here.parent, there)
+    (there / here.name).write_bytes(other)
+    for meta in there.iterdir():
+        if meta.suffix == ".json":
+            meta.write_text(meta.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
+    return json.loads(json.dumps(payload).replace(old, new))
+
+
+def test_a_changed_undecodable_byte_in_the_archive_fails_verification(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    core, payload = _bundle(tmp_path, monkeypatch, _with_applications(LATIN1_ROW))
+    # Both archives read as the same text; only the bytes differ.
+    other = _with_applications(LATIN1_ROW.replace(b"\xc9", b"\xca", 1))
+    swapped = _swap_archive(core, payload, other)
+
+    report = core.verify(swapped)
+
+    assert report.ok is False
+    assert "the row's bytes differ from the bundle" in [f["reason"] for f in report.failures]
+
+
+@pytest.mark.xfail(strict=True, reason="audit D10 review: header bytes are only counted")
+def test_a_changed_undecodable_byte_in_the_header_fails_verification(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    row = b"202155\tNDA\t\tBRISTOL MYERS SQUIBB\tx"
+    header = APPLICATIONS_HEADER.encode() + b"\tNOTE"
+    core, payload = _bundle(tmp_path, monkeypatch, _with_applications(row, header + b"\xff"))
+    swapped = _swap_archive(core, payload, _with_applications(row, header + b"\xfe"))
+
+    report = core.verify(swapped)
+
+    assert report.ok is False
+    assert "the table header's bytes differ from the bundle" in [
+        f["reason"] for f in report.failures
+    ]
