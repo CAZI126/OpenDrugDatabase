@@ -29,6 +29,7 @@ from odd.models import (
     SelectionDecision,
     SourceIdentity,
 )
+from odd.parsers.spl.parser import declared_identity
 from odd.provenance.canonical import canonical_json_bytes
 from odd.provenance.hashing import sha256_bytes, sha256_file
 
@@ -59,6 +60,32 @@ class RawStore:
         ):
             raise ProvenanceValidationFailure(
                 "download identity differs from the selected DailyMed candidate"
+            )
+        # The bytes must state the identity they are filed under. A label updated
+        # between search and download, or a wrong target behind an HTTP 200, would
+        # otherwise sit at this path for good and block the genuine bytes (#54 K1).
+        # Bytes the parser cannot read are still preserved as received: the parse
+        # step fails on them later and keeps them as evidence of that failure.
+        try:
+            declared: tuple[str, str] | None = declared_identity(download.body)
+        except (ODDError, LookupError, ValueError):
+            # expat raises LookupError for an unknown declared encoding and
+            # ValueError for some multi-byte ones; neither is an ODDError.
+            declared = None
+        if declared is not None and (declared[0].casefold(), declared[1]) != (
+            download.set_id.casefold(),
+            download.source_version,
+        ):
+            declared_set_id, declared_version = declared
+            raise ProvenanceValidationFailure(
+                "the downloaded document declares a different identity than requested",
+                details={
+                    "declared_set_id": declared_set_id,
+                    "declared_source_version": declared_version,
+                    "requested_set_id": download.set_id,
+                    "requested_source_version": download.source_version,
+                    "source_url": download.source_url,
+                },
             )
         raw_sha256 = sha256_bytes(download.body)
         identity = SourceIdentity(
@@ -516,10 +543,41 @@ class QuarantineStore:
             if quarantine_record_id
             else "failure.json"
         )
+        content = canonical_json_bytes(diagnostic) + b"\n"
+        # Two records are the same failure when they differ only in recorded_at.
+        # The first time a failure was seen stays on file.
+        failure_key = _failure_key(diagnostic)
         diagnostic_path = directory / diagnostic_name
-        if not diagnostic_path.exists():
-            _atomic_create(diagnostic_path, canonical_json_bytes(diagnostic) + b"\n")
-        return diagnostic_path
+        if _atomic_create(diagnostic_path, content) or _same_failure(diagnostic_path, failure_key):
+            return diagnostic_path
+        # A different failure already holds that name (a later failure of the same
+        # identity, or another set id that sanitizes to this directory). Keep both:
+        # never overwrite the first, and never hand its file back as this record.
+        # An explicit record ID can occupy even the hash-suffixed name.
+        # Check every candidate after losing the atomic create, including retries.
+        stem = f"{diagnostic_path.stem}-{sha256_bytes(failure_key)[:16]}"
+        candidate = directory / f"{stem}.json"
+        index = 0
+        while not _atomic_create(candidate, content):
+            if _same_failure(candidate, failure_key):
+                return candidate
+            index += 1
+            candidate = directory / f"{stem}-{index}.json"
+        return candidate
+
+
+def _failure_key(diagnostic: dict[str, Any]) -> bytes:
+    return canonical_json_bytes(
+        {key: value for key, value in diagnostic.items() if key != "recorded_at"}
+    )
+
+
+def _same_failure(path: Path, failure_key: bytes) -> bool:
+    try:
+        existing = json.loads(path.read_bytes())
+    except (OSError, ValueError):
+        return False
+    return isinstance(existing, dict) and _failure_key(existing) == failure_key
 
 
 def _atomic_create(path: Path, content: bytes) -> bool:
