@@ -16,6 +16,7 @@ from typing import Any, TextIO
 
 from odd.catalog import CatalogError, build_document_catalog, verify_document_catalog
 from odd.core.batch import read_manifest, read_set_id_file, run_batch
+from odd.core.evidence import UNKNOWN
 from odd.core.outcome import TransportOutcome, outcome_for_error, outcome_for_result
 from odd.core.pipeline import CorePipeline
 from odd.core.selective import CORE_INDEX_SCHEMA_VERSION
@@ -54,9 +55,18 @@ def _no_application_matched(arguments: argparse.Namespace, payload: dict[str, An
         return False
     if not any(value.strip() for value in arguments.application_number):
         return False
-    # The same rule as for section codes: one requested number that matched is
+    evidence = payload.get("regulatory_evidence")
+    if not isinstance(evidence, list):
+        return False
+    # For a label that names no application ODD keeps one row whose number reads
+    # UNKNOWN; asking for "UNKNOWN" does not make that row a match. Otherwise the
+    # rule for section codes holds: one requested number that matched is
     # something matched; none matched is an empty answer (outcome table v3).
-    return payload.get("regulatory_evidence") == []
+    return not any(
+        isinstance(source, dict)
+        and str(source.get("application_number", UNKNOWN)).casefold() != UNKNOWN.casefold()
+        for source in evidence
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:

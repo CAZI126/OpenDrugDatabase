@@ -124,7 +124,6 @@ def test_a_label_that_names_no_application_matches_no_requested_number(
     assert code == 2
 
 
-@pytest.mark.xfail(strict=True, reason="fixed in the next commit")
 @pytest.mark.parametrize("number", ["UNKNOWN", "unknown"])
 def test_the_placeholder_for_a_label_with_no_application_is_not_a_match(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, number: str
