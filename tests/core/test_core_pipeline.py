@@ -86,6 +86,28 @@ class _PagedTransport(_Transport):
         data = [page_two_record] if "page=2" in url else page_one["data"]
         return json.dumps({"data": data, "metadata": metadata}).encode("utf-8")
 
+    def get(
+        self, url: str, *, headers: Mapping[str, str], timeout: float, max_bytes: int
+    ) -> HTTPResponse:
+        if self.PAGE_TWO_SET_ID not in url or "/spls.json?" in url:
+            return super().get(url, headers=headers, timeout=timeout, max_bytes=max_bytes)
+        # The page-two label must declare its own identity: raw storage refuses
+        # bytes filed under an identity they do not state (#54 K1).
+        body = (
+            ELIQUIS_XML.read_bytes()
+            .replace(
+                f'<setId root="{ELIQUIS_SET_ID}"'.encode(),
+                f'<setId root="{self.PAGE_TWO_SET_ID}"'.encode(),
+            )
+            .replace(b'<versionNumber value="30"/>', b'<versionNumber value="7"/>')
+        )
+        return HTTPResponse(
+            status_code=200,
+            url=url,
+            body=body,
+            headers={"content-length": str(len(body)), "content-type": "application/xml"},
+        )
+
 
 class _TruncatedTransport(_PagedTransport):
     """Serve page one, then fail page two the way a real outage would."""
