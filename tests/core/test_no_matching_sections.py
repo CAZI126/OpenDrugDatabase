@@ -61,8 +61,6 @@ def test_a_filter_that_matches_nothing_is_not_a_success(
         ("--section-code", PRESENT_CODE),
         ("--section-code", PRESENT_CODE, "--section-code", ABSENT_CODE),
         ("--slice", "--section-code", PRESENT_CODE),
-        # A slice takes codes only; a heading filter it does not use cannot empty it.
-        ("--slice", "--section-name", "INDICATIONS"),
         # A blank filter is not a filter that matched nothing.
         ("--section-code", ""),
         ("--section-name", " "),
@@ -75,3 +73,12 @@ def test_a_filter_that_matches_something_is_still_extracted(
 
     assert report["status"] == "extracted"
     assert code == 0
+
+
+def test_a_slice_with_a_heading_filter_is_refused_not_extracted(tmp_path: Path) -> None:
+    # A slice takes codes only. This used to be a case that was "still extracted"
+    # (the heading filter was ignored); since PR #34 the parser refuses it instead.
+    with pytest.raises(SystemExit) as refused:
+        run(tmp_path, "--slice", "--section-name", "INDICATIONS")
+
+    assert refused.value.code == 2
