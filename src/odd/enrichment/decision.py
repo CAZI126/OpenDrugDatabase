@@ -146,6 +146,20 @@ def revise_selection(
             "otherwise eligible candidate.",
             evaluations,
         )
+    # Source versions are numbered per set_id, so they are only compared inside
+    # one label (audit D8, matching ODD-004 selection 3.0.0).
+    labels = {_label_key(candidate) for candidate in eligible}
+    if len(labels) > 1:
+        return EnrichedSelection(
+            EnrichmentCompleteness.COMPLETE,
+            SelectionStatus.MANUAL_REVIEW_REQUIRED,
+            None,
+            True,
+            f"Eligible candidates come from {len(labels)} different set_ids; source versions "
+            "are numbered per set_id and are not compared across labels, so a reviewer "
+            "chooses the validation label.",
+            evaluations,
+        )
     best_score = max(_selection_score(candidate) for candidate in eligible)
     winners = tuple(
         candidate for candidate in eligible if _selection_score(candidate) == best_score
@@ -166,8 +180,8 @@ def revise_selection(
         SelectionStatus.SELECTED,
         winner,
         False,
-        "All potentially competitive candidates have complete evidence; the unique highest "
-        "numeric SPL version and publication date was selected.",
+        "All potentially competitive candidates have complete evidence and come from one "
+        "set_id; its unique highest numeric SPL version and publication date was selected.",
         evaluations,
     )
 
@@ -241,6 +255,13 @@ def _evaluate(
         source_drift=source_drift,
         reasons=tuple(reasons),
     )
+
+
+def _label_key(candidate: CandidateEvidence) -> str:
+    """One label: its set_id (spaces and case ignored), or the candidate itself without one."""
+
+    set_id = candidate.set_id.strip().casefold() if candidate.set_id else ""
+    return set_id or candidate.candidate_id
 
 
 def _selection_score(candidate: CandidateEvidence) -> tuple[int, int]:

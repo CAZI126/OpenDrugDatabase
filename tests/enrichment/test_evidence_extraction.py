@@ -403,7 +403,9 @@ def test_conflicting_official_assertions_block_selection() -> None:
 def test_candidate_order_does_not_change_unique_selection() -> None:
     extractor = CandidateEvidenceExtractor()
     winner = _candidate("atorvastatin", suffix=1, version="2")
-    loser = _candidate("atorvastatin", suffix=2, version="1")
+    # Versions are compared only inside one label (audit D8), so the loser is
+    # an older version of the winner's set_id.
+    loser = replace(_candidate("atorvastatin", suffix=2, version="1"), set_id=winner.set_id)
     assertions = (*_complete_assertions(extractor, winner), *_complete_assertions(extractor, loser))
     forward = revise_selection((winner, loser), assertions)
     reverse = revise_selection((loser, winner), assertions)
@@ -413,7 +415,9 @@ def test_candidate_order_does_not_change_unique_selection() -> None:
 def test_equal_authoritative_score_requires_manual_review_without_setid_tiebreak() -> None:
     extractor = CandidateEvidenceExtractor()
     first = _candidate("atorvastatin", suffix=1)
-    second = _candidate("atorvastatin", suffix=2)
+    # Two candidates of one set_id with the same score: a tie inside one label
+    # (candidates from different set_ids are covered in test_cross_label_enrichment).
+    second = replace(_candidate("atorvastatin", suffix=2), set_id=first.set_id)
     assertions = (*_complete_assertions(extractor, first), *_complete_assertions(extractor, second))
     result = revise_selection((first, second), assertions)
     assert result.selection_status is SelectionStatus.MANUAL_REVIEW_REQUIRED

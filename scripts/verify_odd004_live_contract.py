@@ -29,7 +29,7 @@ EXPECTED_TABLES = (
     "live_batch_items",
     "live_batch_runs",
 )
-EXPECTED_CONTRACT_SHA256 = "7620d3580fa2c46d4e78d2d1f37c30947ae5a1af12342be15fbb814bb1eb464d"
+EXPECTED_CONTRACT_SHA256 = "14ca1bfab7eef482a74b1e7421584ff254e444b10ebc0e2eb20ecfecf04c9c83"
 
 
 def main() -> None:

@@ -103,9 +103,12 @@ def test_response_order_changes_exact_snapshot_but_not_candidate_order_or_result
     assert [item.set_id for item in first.candidates] == [
         item.set_id for item in second.candidates
     ]
-    assert first.selection_status is second.selection_status is SelectionStatus.SELECTED
-    assert first.selected_set_id == second.selected_set_id == newer["setid"]
-    assert first.selection_reason.split(";", 1)[1] == second.selection_reason.split(";", 1)[1]
+    # The two candidates are different labels, so versions are not compared and
+    # neither order picks a winner (audit D8; 2.0.0 picked the higher version).
+    assert first.selection_status is second.selection_status
+    assert first.selection_status is SelectionStatus.MULTIPLE_EQUIVALENT_CANDIDATES
+    assert first.selected_set_id is second.selected_set_id is None
+    assert first.selection_reason == second.selection_reason
 
 
 def test_same_exact_response_ignores_retrieval_timestamp_in_snapshot_identity() -> None:

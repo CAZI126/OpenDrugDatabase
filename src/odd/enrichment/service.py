@@ -36,6 +36,7 @@ from odd.enrichment.decision import (
 from odd.enrichment.extractor import AssertionDraft, CandidateEvidenceExtractor
 from odd.errors import (
     DatabaseFailure,
+    EnrichmentArtifactConflict,
     MalformedMetadata,
     MalformedXML,
     NetworkFailure,
@@ -294,6 +295,17 @@ class EnrichmentCoordinator:
             )
         ):
             return self.report(run_id)
+        if run.selection_rule_version != ENRICHMENT_SELECTION_RULE_VERSION:
+            raise EnrichmentArtifactConflict(
+                f"ODD-005 run {run_id} was started under selection rule "
+                f"{run.selection_rule_version}; this build uses "
+                f"{ENRICHMENT_SELECTION_RULE_VERSION}. Resuming would re-decide its items "
+                "under a different rule, so start a new observation instead.",
+                details={
+                    "run_selection_rule_version": run.selection_rule_version,
+                    "current_selection_rule_version": ENRICHMENT_SELECTION_RULE_VERSION,
+                },
+            )
         token = execution_token or uuid4().hex
         execution_id = enrichment_execution_id(run_id, token)
         if not self.repository.start_enrichment_execution(
@@ -1361,8 +1373,9 @@ class EnrichmentCoordinator:
             ordered_candidates=context.lookup.candidates,
             rule_version=ENRICHMENT_SELECTION_RULE_VERSION,
             rule_description=(
-                "ODD-005 requires complete four-valued evidence for the entire candidate set "
-                "and never uses response order or lexical set ID as a tie-break."
+                "ODD-005 requires complete four-valued evidence for the entire candidate set, "
+                "compares source versions only within one set_id, and never uses response "
+                "order or lexical set ID as a tie-break."
             ),
             reason=selection.reason,
             ambiguity_exposed=False,
