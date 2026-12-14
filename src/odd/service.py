@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -41,6 +42,7 @@ from odd.parsers.spl.parser import SPLParser
 from odd.provenance.discovery_store import DiscoveryEvidenceStore
 from odd.provenance.enrichment_store import EnrichmentEvidenceStore
 from odd.provenance.hashing import sha256_bytes
+from odd.provenance.identifiers import document_diff_id, version_edge_id
 from odd.provenance.raw_store import QuarantineStore, RawStore
 from odd.storage.sqlite import SQLiteRepository
 from odd.validation.verify import Verifier
@@ -339,8 +341,6 @@ class ODDService:
         old_document_id: str,
         new_document_id: str,
     ) -> DiffGenerationResult:
-        old = self.repository.get_stored_document(old_document_id)
-        new = self.repository.get_stored_document(new_document_id)
         old_lineage = self.repository.get_lineage_id_for_document(old_document_id)
         new_lineage = self.repository.get_lineage_id_for_document(new_document_id)
         if old_lineage != new_lineage:
@@ -351,6 +351,29 @@ class ODDService:
                 details={"old_lineage_id": old_lineage, "new_lineage_id": new_lineage},
             )
         snapshot_id, history_entries = self.repository.get_history_entries(old_lineage)
+        newer_snapshot_id: str | None = None
+        use_history = snapshot_id is not None
+        recorded, recorded_snapshot = self._recorded_history_snapshot(
+            old_lineage, old_document_id, new_document_id
+        )
+        if recorded and recorded_snapshot != snapshot_id:
+            # This pair was already diffed. Rebuild it on the history it was made
+            # with (or none, if none was known then), the same way verify-diff
+            # does, so it comes back unchanged instead of clashing with a newer
+            # history. Say so when a newer history exists (audit D6).
+            newer_snapshot_id = snapshot_id
+            if recorded_snapshot is None:
+                snapshot_id, history_entries, use_history = None, (), False
+            else:
+                snapshot_id, history_entries = self.repository.get_history_entries(
+                    old_lineage, recorded_snapshot
+                )
+        old = self.repository.get_stored_document(
+            old_document_id, history_snapshot_id=snapshot_id, use_history=use_history
+        )
+        new = self.repository.get_stored_document(
+            new_document_id, history_snapshot_id=snapshot_id, use_history=use_history
+        )
         ordering = determine_version_order(
             old,
             new,
@@ -369,7 +392,42 @@ class ODDService:
             canonical_json=canonical,
             canonical_sha256=canonical_sha256,
             already_stored=not inserted,
+            newer_history_snapshot_id=newer_snapshot_id,
         )
+
+    def _recorded_history_snapshot(
+        self,
+        lineage_id: str,
+        old_document_id: str,
+        new_document_id: str,
+    ) -> tuple[bool, str | None]:
+        """Return whether this pair was already ordered, and on which history.
+
+        The stored diff for this engine version is read first. A diff made by an
+        earlier engine version still left its version edge, which is kept per
+        pair whatever the engine, so that edge is read next. A stored diff that
+        cannot be read is not trusted to pin anything, and storing the new diff
+        then reports the conflict as before.
+        """
+
+        stored = self.repository.get_diff_artifact(
+            document_diff_id(old_document_id, new_document_id, self.diff_engine.version)
+        )
+        if stored is not None:
+            try:
+                artifact = json.loads(stored["canonical_json"])
+            except (TypeError, ValueError):
+                return False, None
+            ordering = artifact.get("ordering") if isinstance(artifact, dict) else None
+            snapshot = ordering.get("history_snapshot_id") if isinstance(ordering, dict) else None
+            return True, str(snapshot) if snapshot else None
+        edge = self.repository.get_version_edge(
+            version_edge_id(lineage_id, old_document_id, new_document_id)
+        )
+        if edge is None:
+            return False, None
+        snapshot = edge.get("history_snapshot_id")
+        return True, str(snapshot) if snapshot else None
 
     def diff_versions(
         self,

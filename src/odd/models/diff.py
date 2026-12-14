@@ -247,6 +247,10 @@ class DiffGenerationResult:
     canonical_json: bytes
     canonical_sha256: str
     already_stored: bool
+    # Set when the returned diff was ordered against an older DailyMed history
+    # than the newest one stored for its lineage (audit D6). It is the newest
+    # history's snapshot id. It is not part of the canonical diff.
+    newer_history_snapshot_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

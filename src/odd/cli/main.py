@@ -221,6 +221,7 @@ def run_cli(
                 _write_diff_text(output, diff_result)
                 return 0
             payload = {
+                **_newer_history_fields(diff_result),
                 "already_stored": diff_result.already_stored,
                 "artifact": json.loads(diff_result.canonical_json),
                 "canonical_sha256": diff_result.canonical_sha256,
@@ -736,6 +737,27 @@ def _run_diff(application: ODDService, arguments: argparse.Namespace) -> DiffGen
     )
 
 
+def _newer_history_fields(result: DiffGenerationResult) -> dict[str, str]:
+    """Say when a stored diff was ordered against an older history (audit D6)."""
+
+    newer = result.newer_history_snapshot_id
+    if newer is None:
+        return {}
+    used = result.diff.ordering.history_snapshot_id
+    made_on = (
+        f"against an older history ({used})"
+        if used
+        else "without a history, because none was stored then"
+    )
+    return {
+        "history_note": (
+            f"this diff was ordered {made_on}; a newer history ({newer}) is stored "
+            "and was not used, and the diff is not refreshed against it"
+        ),
+        "newer_history_snapshot_id": newer,
+    }
+
+
 def _write_diff_text(stream: TextIO, result: DiffGenerationResult) -> None:
     diff = result.diff
     is_regulatory_change = ChangeCause.SOURCE_CHANGED in diff.change_components
@@ -753,6 +775,9 @@ def _write_diff_text(stream: TextIO, result: DiffGenerationResult) -> None:
     )
     stream.write(f"Regulatory label change: {'yes' if is_regulatory_change else 'no'}\n")
     stream.write(f"Ordering: {diff.ordering_status.value}\n")
+    newer = _newer_history_fields(result)
+    if newer:
+        stream.write(f"History: {newer['history_note']}\n")
     stream.write(
         "Sections: "
         f"+{diff.summary.sections_added} -{diff.summary.sections_removed} "
