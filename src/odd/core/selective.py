@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from odd.constants import PARSER_VERSION
+from odd.core.drugsfda import DRUGSFDA_RECORD_VERSION
 from odd.core.evidence import UNKNOWN, relative_to_root
 from odd.core.markup import MARKUP_VERSION
 from odd.core.tables import (
@@ -225,6 +226,8 @@ def regulatory_index(
         counts[number] = dict(sorted(per_table.items()))
     return {
         "application_numbers": sorted(set(numbers)),
+        # The per-table counts follow what an FDA record cites (audit D4).
+        "record_version": DRUGSFDA_RECORD_VERSION,
         "archive_sha256": str(archive.get("raw_sha256", UNKNOWN)),
         "archive_raw_path": str(archive.get("raw_path", UNKNOWN)),
         "available_tables": tables,
