@@ -179,6 +179,17 @@ leave a space where a footnote or a footnote reference sits (`tables_schema_vers
 cell, not `15`. The section `text` is not changed by this (its digest is computed from it),
 so read numbers next to a footnote from `text_marked` there too.
 
+A footnote reference (`<footnoteRef IDREF="f1"/>`) is shown in `text_marked` as
+`[footnote: f1]` where it sits, or `[footnote]` when it names nothing or names something
+that is not a plain XML name (`markup_version`
+`odd-markup/1.2.0`, audit D1 in odd-tracker #54); before, it left no trace and
+`1<footnoteRef/>5` read `15` there. A table cell also lists the footnotes it refers to in
+`footnote_refs` (`odd-section-tables/1.4.0`), as stated in the source, beside
+`footnote_ids`, which lists the footnotes written inside the cell. A reference inside a
+footnote's own body is not counted for the cell. Highlights `text_marked` shows references
+the same way. A slice written before these versions is reported as
+`unverifiable_version`; rebuild it to verify it.
+
 Supplying `application_number` also returns the Drugs@FDA record under
 `drugs_fda`, linked by **exact application-number identity only** — brand name,
 ingredient, and sponsor never create a link, and a prefix or a bare number is a
@@ -217,6 +228,12 @@ Does any of it still hold up against the preserved bytes?
 Re-hashes the preserved raw source, re-resolves every section anchor against it,
 and re-checks source and version consistency. Returns `result` as `VERIFIED` or
 `FAILED`, the individual `checks`, and `failure_reasons`.
+
+`verified_source` says what was checked: `stored_file` when the stored evidence
+bundle was read, or `rebuilt_in_memory` when the bundle was built in memory from
+the preserved bytes (no bundle was stored yet, or an `application_number` was
+named). It is `null` when the request failed before any bundle was read. A stored bundle
+that cannot be read fails; it is not rebuilt.
 
 Naming a `unii` also checks that the label declares that active ingredient, as
 an ingredient substance or an active moiety (`active_ingredient_unii`). A label
