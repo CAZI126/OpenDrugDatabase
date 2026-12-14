@@ -24,8 +24,8 @@ from odd.provenance.canonical import canonical_json_bytes
 
 # Neither success nor absence: the caller must narrow the identity, or the
 # official listing was not observed completely enough to answer. ``extract``
-# also uses it when a section filter matched nothing (#54 K3), so a script can
-# tell "nothing matched" from an error (exit 1).
+# and ``run`` also use it when a section filter matched nothing (#54 K3), so a
+# script can tell "nothing matched" from an error (exit 1).
 _UNRESOLVED_EXIT = 2
 
 
@@ -36,8 +36,9 @@ def _no_section_matched(arguments: argparse.Namespace, payload: dict[str, Any]) 
         return False
     codes = [value for value in arguments.section_code if value.strip()]
     names = [value for value in arguments.section_name if value.strip()]
-    # A slice takes section codes only, so a heading filter is not what emptied it.
-    if not (codes if arguments.slice_only else codes or names):
+    # A slice takes section codes only, so a heading alone asks for sections and
+    # gets none: that is a filter that matched nothing too (outcome table v3).
+    if not (codes or names):
         return False
     block = payload.get("completeness") if arguments.slice_only else payload.get("extraction")
     return isinstance(block, dict) and block.get("returned_section_count") == 0
@@ -415,6 +416,10 @@ def _dispatch(
     )
     if run["status"] in {"ambiguous", "unknown"}:
         return run, _UNRESOLVED_EXIT
+    if run["status"] == "verified" and _no_section_matched(arguments, run["evidence"]):
+        # The checks passed on a bundle with no section in it. Not a success
+        # (outcome table v3, #54 K3): say so, the way extract does.
+        return {**run, "status": "no_matching_sections"}, _UNRESOLVED_EXIT
     return run, 0 if run["status"] in {"verified", "indexed"} else 1
 
 
