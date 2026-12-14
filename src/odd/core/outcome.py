@@ -63,6 +63,8 @@ _STATUS_OUTCOMES: dict[tuple[str, str], TransportOutcome] = {
     ("run", "indexed"): TransportOutcome.TRANSPORT_ONLY,
     # Table v3: a section filter matched nothing, so the bundle holds no section.
     ("run", "no_matching_sections"): TransportOutcome.TRANSPORT_ONLY,
+    # Table v3: a slice's application-number filter matched nothing.
+    ("run", "no_matching_applications"): TransportOutcome.TRANSPORT_ONLY,
     ("run", "verification_failed"): TransportOutcome.FAIL,
     ("run", "ambiguous"): TransportOutcome.FAIL,
     ("run", "unknown"): TransportOutcome.FAIL,
