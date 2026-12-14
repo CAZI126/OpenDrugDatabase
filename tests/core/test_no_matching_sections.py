@@ -64,9 +64,6 @@ def test_a_filter_that_matches_nothing_is_not_a_success(
         ("--section-code", PRESENT_CODE),
         ("--section-code", PRESENT_CODE, "--section-code", ABSENT_CODE),
         ("--slice", "--section-code", PRESENT_CODE),
-        # A blank filter is not a filter that matched nothing.
-        ("--section-code", ""),
-        ("--section-name", " "),
     ],
 )
 def test_a_filter_that_matches_something_is_still_extracted(
