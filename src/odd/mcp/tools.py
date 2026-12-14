@@ -139,6 +139,10 @@ class ToolError(Exception):
         }
 
 
+# Where the bundle odd_verify_document checked came from (#54 K4).
+STORED_FILE = "stored_file"
+REBUILT_IN_MEMORY = "rebuilt_in_memory"
+
 @dataclass(frozen=True, slots=True)
 class _Stored:
     raw: RawDocument
@@ -520,12 +524,14 @@ class OddTools:
                 "status": "ok",
                 "document": {"set_id": set_id, "source_version": source_version or UNKNOWN},
                 "verified_artifact": None,
+                "verified_source": None,
                 "result": FAILED,
                 "failure_reasons": [error.message],
                 "checks": [],
                 "failures": [{"reason": error.message, **error.details}],
             }
         identity = stored.raw.identity
+        verified_source = REBUILT_IN_MEMORY
         if wanted:
             # The FDA link is only verifiable against a bundle that carries one,
             # so build that bundle here from the preserved bytes on both sides.
@@ -537,10 +543,26 @@ class OddTools:
                 evidence = self.pipeline.load_evidence(
                     identity.source_document_id, identity.source_version
                 )
-            except (SourceNotFound, ODDError):
-                # Nothing written yet is not a verification failure; build the
-                # bundle from the preserved bytes and verify that.
-                evidence = self._extract(stored)
+                verified_source = STORED_FILE
+            except ODDError as error:
+                path = error.details.get("evidence_path")
+                if isinstance(error, SourceNotFound) and path and not Path(path).exists():
+                    # Nothing written yet is not a verification failure; build the
+                    # bundle from the preserved bytes and verify that.
+                    evidence = self._extract(stored)
+                else:
+                    # A written bundle that cannot be read is the failure this
+                    # tool exists to report; a rebuilt one would hide it (#54 K4).
+                    return {
+                        "status": "ok",
+                        "document": self._document_block(stored),
+                        "verified_artifact": "evidence.json",
+                        "verified_source": STORED_FILE,
+                        "result": FAILED,
+                        "failure_reasons": [error.message],
+                        "checks": [],
+                        "failures": [{"reason": error.message, **error.details}],
+                    }
         # A blank UNII is a request that cannot match, not "no request": it fails,
         # the same as the command line's --unii " ".
         wanted_unii = None if unii is None else str(unii).strip()
@@ -557,6 +579,10 @@ class OddTools:
             "status": "ok",
             "document": self._document_block(stored),
             "verified_artifact": evidence.path.name,
+            # Whether the bundle verified was read from the written file, or
+            # built in memory from the preserved bytes because none was written
+            # or an application number asked for the FDA link (#54 K4).
+            "verified_source": verified_source,
             "raw_bytes_sha256": state("raw_sha256"),
             "section_anchors": state("section_evidence"),
             "source_version_consistency": {
