@@ -52,9 +52,21 @@ section also brings all of its subsections, each marked with
 so verification rebuilds the same slice. The switch applies to `--slice` only and
 is refused with `--index-only`. Two limits: subsections are found through the
 parent links the parser builds from the label's own section tree, so a slice is
-only as right as that tree; and the slice schema version did not change, so an
-ODD older than this switch reports such a slice as differing rather than as
-`unverifiable_version`.
+only as right as that tree; and the slice schema version did not change with the
+switch, so an ODD older than this switch reports such a slice as differing
+rather than as `unverifiable_version`.
+
+Every application number a slice is asked for (`--application-number`) gets an
+answer in `completeness.requested_application_numbers`. One the archive was
+consulted for keeps its link status (`EXACT`, `NOT_FOUND`, ...). One the label
+itself does not state is `NOT_IN_LABEL`: ODD links only the numbers a label
+states, so the FDA archive was never consulted for it, which is different from
+the archive's `NOT_FOUND`. One the label states with no link made (FDA not
+asked, no archive preserved, or an identifier form ODD does not link, such as
+an OTC monograph `M012`) is `UNKNOWN`. Slices written before this answer existed
+are `odd-core-evidence-slice/1.5.0` and now report `unverifiable_version`. The
+MCP tools do not use this answer yet: for a number the label does not state,
+their `drugs_fda.status` and `drugs_fda_linkage.result` still read `NOT_FOUND`.
 
 ODD does not select a drug, rank a manufacturer, adjudicate a medical claim, or
 guess a missing fact. What it has not confirmed it reports as `UNKNOWN`, and it
