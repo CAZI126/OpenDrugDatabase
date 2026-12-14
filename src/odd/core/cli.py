@@ -16,6 +16,7 @@ from typing import Any, TextIO
 
 from odd.catalog import CatalogError, build_document_catalog, verify_document_catalog
 from odd.core.batch import read_manifest, read_set_id_file, run_batch
+from odd.core.evidence import UNKNOWN
 from odd.core.outcome import TransportOutcome, outcome_for_error, outcome_for_result
 from odd.core.pipeline import CorePipeline
 from odd.core.selective import CORE_INDEX_SCHEMA_VERSION
@@ -24,8 +25,9 @@ from odd.provenance.canonical import canonical_json_bytes
 
 # Neither success nor absence: the caller must narrow the identity, or the
 # official listing was not observed completely enough to answer. ``extract``
-# and ``run`` also use it when a section filter matched nothing (#54 K3), so a
-# script can tell "nothing matched" from an error (exit 1).
+# and ``run`` also use it when a section filter, or an application-number filter
+# on a slice or a whole bundle, matched nothing (#54 K3), so a script can tell
+# "nothing matched" from an error (exit 1).
 _UNRESOLVED_EXIT = 2
 
 
@@ -42,6 +44,34 @@ def _no_section_matched(arguments: argparse.Namespace, payload: dict[str, Any]) 
         return False
     block = payload.get("completeness") if arguments.slice_only else payload.get("extraction")
     return isinstance(block, dict) and block.get("returned_section_count") == 0
+
+
+def _no_application_matched(arguments: argparse.Namespace, payload: dict[str, Any]) -> bool:
+    """True when a slice or a whole bundle asked for FDA rows by number and got none."""
+
+    if getattr(arguments, "index_only", False):
+        # An index is never SUCCESS (outcome table, Rule 3), so this status would add
+        # nothing there; it is left as it was.
+        return False
+    if not arguments.include_drugsfda:
+        return False
+    if not any(value.strip() for value in arguments.application_number):
+        return False
+    # A slice keeps its FDA rows under regulatory_evidence, a whole bundle under
+    # regulatory_sources; the request and the rule are the same (outcome table v3).
+    key = "regulatory_evidence" if arguments.slice_only else "regulatory_sources"
+    evidence = payload.get(key)
+    if not isinstance(evidence, list):
+        return False
+    # For a label that names no application ODD keeps one row whose number reads
+    # UNKNOWN; asking for "UNKNOWN" does not make that row a match. Otherwise the
+    # rule for section codes holds: one requested number that matched is
+    # something matched; none matched is an empty answer (outcome table v3).
+    return not any(
+        isinstance(source, dict)
+        and str(source.get("application_number", UNKNOWN)).casefold() != UNKNOWN.casefold()
+        for source in evidence
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -275,6 +305,17 @@ def main(argv: Sequence[str] | None = None, stream: TextIO | None = None) -> int
         # A blank value matches no section, yet the bundle records no filter, so
         # the answer and its own re-check disagree (#54 K3). Stop before reading.
         parser.error("--section-code and --section-name must not be blank")
+    if (
+        getattr(arguments, "slice_only", False)
+        and not getattr(arguments, "index_only", False)
+        and not getattr(arguments, "section_code", None)
+        and not getattr(arguments, "section_name", None)
+        and not getattr(arguments, "include_drugsfda", False)
+    ):
+        # A slice returns only what it is asked for; asked for nothing, it is an
+        # empty answer that run would call a success (#54 K3). FDA rows come only
+        # with --include-drugsfda, so --application-number alone asks for none.
+        parser.error("--slice needs --section-code or --include-drugsfda")
     if getattr(arguments, "unii", None) is not None and getattr(arguments, "index_only", False):
         # --index-only skips verification, so a UNII check would be silently dropped.
         parser.error("--unii needs verification and cannot be combined with --index-only")
@@ -356,15 +397,20 @@ def _dispatch(
         )
         # A filter that matched nothing still writes its bundle, which says so;
         # the command must not call that a success either (#54 K3).
-        unmatched = _no_section_matched(arguments, evidence.payload)
+        if _no_section_matched(arguments, evidence.payload):
+            status = "no_matching_sections"
+        elif _no_application_matched(arguments, evidence.payload):
+            status = "no_matching_applications"
+        else:
+            status = "extracted"
         return (
             {
                 "evidence": evidence.payload,
                 "evidence_path": str(evidence.path),
                 "evidence_status": evidence.status,
-                "status": "no_matching_sections" if unmatched else "extracted",
+                "status": status,
             },
-            _UNRESOLVED_EXIT if unmatched else 0,
+            0 if status == "extracted" else _UNRESOLVED_EXIT,
         )
 
     if arguments.command == "batch":
@@ -430,6 +476,10 @@ def _dispatch(
         # The checks passed on a bundle with no section in it. Not a success
         # (outcome table v3, #54 K3): say so, the way extract does.
         return {**run, "status": "no_matching_sections"}, _UNRESOLVED_EXIT
+    if run["status"] == "verified" and _no_application_matched(arguments, run["evidence"]):
+        # A slice or a whole bundle that asked for FDA rows by number and got none:
+        # the same kind of empty answer, so the same kind of outcome (outcome table v3).
+        return {**run, "status": "no_matching_applications"}, _UNRESOLVED_EXIT
     return run, 0 if run["status"] in {"verified", "indexed"} else 1
 
 
