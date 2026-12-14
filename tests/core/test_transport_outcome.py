@@ -30,8 +30,9 @@ from tests.core.test_core_pipeline import (
 
 ROOT = Path(__file__).resolve().parents[2]
 TABLE = ROOT / "docs" / "transport_outcome_table.md"
-# Table v2.1, resealed 2026-12-05 with PO approval (odd-tracker #37). A change needs PO approval.
-TABLE_SHA256 = "ddddd05a6fc949b74171a82f091048e065ba32985aae5bba8ee40372fee40e83"
+# Table v3 as amended 2026-12-13, resealed with PO approval (odd-tracker #54 K3). A change
+# needs PO approval.
+TABLE_SHA256 = "bc202507ed5f2a8e2e1499b26f1f10e442f85c3e8cec2422635b36a3f6ccc451"
 ELIQUIS_XML = ROOT / "tests" / "fixtures" / "dailymed" / "apixaban_eliquis_v30.xml"
 OTHER_SET_ID = "d0000000-0000-4000-8000-00000000000d"
 
@@ -69,6 +70,8 @@ def test_the_document_names_every_error_category() -> None:
         ("run", "verified", True, TransportOutcome.SUCCESS),
         ("run", "verified", False, TransportOutcome.TRANSPORT_ONLY),
         ("run", "indexed", True, TransportOutcome.TRANSPORT_ONLY),
+        ("run", "no_matching_sections", True, TransportOutcome.TRANSPORT_ONLY),
+        ("run", "no_matching_applications", True, TransportOutcome.TRANSPORT_ONLY),
         ("run", "verification_failed", True, TransportOutcome.FAIL),
         ("run", "something_new", True, TransportOutcome.FAIL),
     ],
