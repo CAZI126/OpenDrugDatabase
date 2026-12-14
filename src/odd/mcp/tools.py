@@ -648,6 +648,18 @@ class OddTools:
                         "zip_member": row.get("zip_member"),
                         "row_number": row.get("row_number"),
                         "row_sha256": row.get("row_sha256"),
+                        # Present only for a row with bytes it could not decode
+                        # (audit D10).
+                        **{
+                            key: row[key]
+                            for key in (
+                                "row_replaced_sequences",
+                                "row_bytes_sha256",
+                                "header_replaced_sequences",
+                                "header_bytes_sha256",
+                            )
+                            if key in row
+                        },
                     }
                     for row in rows
                     if isinstance(row, dict)

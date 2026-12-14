@@ -238,6 +238,14 @@ cited row's `zip_member`, `row_number` and `row_sha256`, and its own `result`.
 With no archive preserved, that half is `NOT_PRESERVED` and the label's own
 verification stands on its own rather than being dragged down with it.
 
+A Drugs@FDA line that is not valid UTF-8 is still read, with U+FFFD in place of each part
+Python cannot decode, but its row then also records `row_replaced_sequences` (how many
+replacement characters were put in) and `row_bytes_sha256` (the digest of the line's own
+bytes). When the table's header line needed replacing, the row records
+`header_replaced_sequences` and `header_bytes_sha256` the same way (audit D10 in
+odd-tracker #54). Re-verification re-reads those bytes, so a changed byte that reads as the
+same U+FFFD is caught. A row that decodes cleanly carries none of these fields.
+
 Bytes that no longer agree with their own immutable manifest are reported as
 `FAILED` — that is the answer this tool exists to give. Only having nothing to
 verify is an error.
