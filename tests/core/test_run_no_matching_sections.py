@@ -42,8 +42,6 @@ def test_the_outcome_for_no_matching_sections_is_transport_only(pinned: bool) ->
         ("--section-name", "no heading has these words"),
         ("--slice", "--section-code", ABSENT_CODE),
         ("--slice", "--include-subsections", "--section-code", ABSENT_CODE),
-        # A slice takes codes only, so a heading alone asks for sections and gets none.
-        ("--slice", "--section-name", "INDICATIONS"),
     ],
 )
 def test_a_pinned_run_whose_filter_matches_nothing_is_not_success(
@@ -121,3 +119,19 @@ def test_a_run_whose_checks_failed_stays_verification_failed(
     assert out["status"] == "verification_failed", "the stronger answer wins"
     assert out["transport_outcome"] == "FAIL"
     assert code == 1
+
+
+def test_a_run_of_a_slice_with_a_heading_filter_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # A slice takes codes only. Since PR #34 the parser refuses a heading filter
+    # with --slice (exit 2) instead of answering no_matching_sections.
+    with pytest.raises(SystemExit) as refused:
+        _run_cli(
+            monkeypatch,
+            tmp_path,
+            ["run", "--drug", "apixaban", *PINNED, "--slice", "--section-name", "INDICATIONS"],
+            _Transport(),
+        )
+
+    assert refused.value.code == 2
