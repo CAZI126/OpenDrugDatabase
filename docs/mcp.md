@@ -161,6 +161,7 @@ A section that states no `<code>` is shown in the index as `section_code:
 
 Each returned section carries `section_code`, `section_title`, `text`, `tables`,
 `highlights` (the section's Highlights excerpts, each with its `xml_locator`),
+`images` (see below),
 `text_flattens_tables` (true when `text` runs table rows together; read rows
 from `tables`), and an `evidence` block with `xml_locator`, `section_sha256`, `text_sha256`, `raw_path`,
 and `raw_sha256`. The `document` block carries the source URL, version, effective
@@ -189,6 +190,22 @@ that is not a plain XML name (`markup_version`
 footnote's own body is not counted for the cell. Highlights `text_marked` shows references
 the same way. A slice written before these versions is reported as
 `unverifiable_version`; rebuild it to verify it.
+
+A section shows a figure only as `[image: ID]` in `text_marked`. Its caption is the
+`<text>` of the `<observationMedia>` that ID names, which often sits in another part of the
+document, outside the section's `<text>`. Each section now carries `images`
+(`odd-section-tables/1.5.0`, audit D2 in odd-tracker #54): one entry per image its own
+heading, Highlights excerpts or `<text>` shows, in source order. `place` says which field
+shows its `[image: ...]` mark: `{"in": "heading"}` (`heading_marked`), `{"in": "highlights",
+"index": i}`, `{"in": "tables", "index": n}` (a cell, caption or footnote of that table) or
+`{"in": "text"}` (`text_marked`); within one place the entries follow the marks in order.
+An entry also gives `referenced_object`, `status`, the figure's `xml_locator`, `caption`,
+`caption_marked` and `file` (the image file the figure's `<value>` names). A figure with no
+`<text>` has the caption `""`. The plain `caption` keeps a footnote's words in place, since a
+figure has no footnote list beside it as a table has. Nothing is guessed: a mark whose ID
+names no figure has `status` `not_found`, an ID shared by two figures has `ambiguous`, and
+both have no caption. Images of a child section belong to that section. `text` and the
+section hash do not contain captions and are not changed.
 
 Supplying `application_number` also returns the Drugs@FDA record under
 `drugs_fda`, linked by **exact application-number identity only** — brand name,
