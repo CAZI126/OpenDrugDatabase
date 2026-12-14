@@ -25,9 +25,9 @@ from odd.provenance.canonical import canonical_json_bytes
 
 # Neither success nor absence: the caller must narrow the identity, or the
 # official listing was not observed completely enough to answer. ``extract``
-# and ``run`` also use it when a section filter, or a slice's application-number
-# filter, matched nothing (#54 K3), so a script can tell "nothing matched" from
-# an error (exit 1).
+# and ``run`` also use it when a section filter, or an application-number filter
+# on a slice or a whole bundle, matched nothing (#54 K3), so a script can tell
+# "nothing matched" from an error (exit 1).
 _UNRESOLVED_EXIT = 2
 
 
@@ -47,15 +47,20 @@ def _no_section_matched(arguments: argparse.Namespace, payload: dict[str, Any]) 
 
 
 def _no_application_matched(arguments: argparse.Namespace, payload: dict[str, Any]) -> bool:
-    """True when a slice asked for FDA rows by application number and got none."""
+    """True when a slice or a whole bundle asked for FDA rows by number and got none."""
 
-    if getattr(arguments, "index_only", False) or not arguments.slice_only:
+    if getattr(arguments, "index_only", False):
+        # An index is never SUCCESS (outcome table, Rule 3), so this status would add
+        # nothing there; it is left as it was.
         return False
     if not arguments.include_drugsfda:
         return False
     if not any(value.strip() for value in arguments.application_number):
         return False
-    evidence = payload.get("regulatory_evidence")
+    # A slice keeps its FDA rows under regulatory_evidence, a whole bundle under
+    # regulatory_sources; the request and the rule are the same (outcome table v3).
+    key = "regulatory_evidence" if arguments.slice_only else "regulatory_sources"
+    evidence = payload.get(key)
     if not isinstance(evidence, list):
         return False
     # For a label that names no application ODD keeps one row whose number reads
@@ -472,8 +477,8 @@ def _dispatch(
         # (outcome table v3, #54 K3): say so, the way extract does.
         return {**run, "status": "no_matching_sections"}, _UNRESOLVED_EXIT
     if run["status"] == "verified" and _no_application_matched(arguments, run["evidence"]):
-        # A slice that asked for FDA rows by number and got none: the same kind of
-        # empty answer, so the same kind of outcome (outcome table v3).
+        # A slice or a whole bundle that asked for FDA rows by number and got none:
+        # the same kind of empty answer, so the same kind of outcome (outcome table v3).
         return {**run, "status": "no_matching_applications"}, _UNRESOLVED_EXIT
     return run, 0 if run["status"] in {"verified", "indexed"} else 1
 
