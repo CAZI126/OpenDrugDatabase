@@ -23,8 +23,25 @@ from odd.errors import ODDError
 from odd.provenance.canonical import canonical_json_bytes
 
 # Neither success nor absence: the caller must narrow the identity, or the
-# official listing was not observed completely enough to answer.
+# official listing was not observed completely enough to answer. ``extract``
+# and ``run`` also use it when a section filter matched nothing (#54 K3), so a
+# script can tell "nothing matched" from an error (exit 1).
 _UNRESOLVED_EXIT = 2
+
+
+def _no_section_matched(arguments: argparse.Namespace, payload: dict[str, Any]) -> bool:
+    """True when a section filter was given and no section was returned."""
+
+    if getattr(arguments, "index_only", False):
+        return False
+    codes = [value for value in arguments.section_code if value.strip()]
+    names = [value for value in arguments.section_name if value.strip()]
+    # A slice takes section codes only, so a heading alone asks for sections and
+    # gets none: that is a filter that matched nothing too (outcome table v3).
+    if not (codes or names):
+        return False
+    block = payload.get("completeness") if arguments.slice_only else payload.get("extraction")
+    return isinstance(block, dict) and block.get("returned_section_count") == 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -248,6 +265,16 @@ def _add_section_filters(parser: argparse.ArgumentParser) -> None:
 def main(argv: Sequence[str] | None = None, stream: TextIO | None = None) -> int:
     parser = build_parser()
     arguments = parser.parse_args(argv)
+    if any(
+        not value.strip()
+        for value in (
+            *(getattr(arguments, "section_code", None) or []),
+            *(getattr(arguments, "section_name", None) or []),
+        )
+    ):
+        # A blank value matches no section, yet the bundle records no filter, so
+        # the answer and its own re-check disagree (#54 K3). Stop before reading.
+        parser.error("--section-code and --section-name must not be blank")
     if getattr(arguments, "unii", None) is not None and getattr(arguments, "index_only", False):
         # --index-only skips verification, so a UNII check would be silently dropped.
         parser.error("--unii needs verification and cannot be combined with --index-only")
@@ -327,14 +354,17 @@ def _dispatch(
             application_numbers=tuple(arguments.application_number),
             include_subsections=arguments.include_subsections,
         )
+        # A filter that matched nothing still writes its bundle, which says so;
+        # the command must not call that a success either (#54 K3).
+        unmatched = _no_section_matched(arguments, evidence.payload)
         return (
             {
                 "evidence": evidence.payload,
                 "evidence_path": str(evidence.path),
                 "evidence_status": evidence.status,
-                "status": "extracted",
+                "status": "no_matching_sections" if unmatched else "extracted",
             },
-            0,
+            _UNRESOLVED_EXIT if unmatched else 0,
         )
 
     if arguments.command == "batch":
@@ -396,6 +426,10 @@ def _dispatch(
     )
     if run["status"] in {"ambiguous", "unknown"}:
         return run, _UNRESOLVED_EXIT
+    if run["status"] == "verified" and _no_section_matched(arguments, run["evidence"]):
+        # The checks passed on a bundle with no section in it. Not a success
+        # (outcome table v3, #54 K3): say so, the way extract does.
+        return {**run, "status": "no_matching_sections"}, _UNRESOLVED_EXIT
     return run, 0 if run["status"] in {"verified", "indexed"} else 1
 
 
