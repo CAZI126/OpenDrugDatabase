@@ -1,6 +1,6 @@
 """One trust word for every core result (PBI #37, A5 + A6).
 
-The table this module implements is sealed in ``docs/transport_outcome_table.md`` (v2).
+The table this module implements is sealed in ``docs/transport_outcome_table.md`` (v3).
 Change both together, and only with PO approval.
 """
 
@@ -61,6 +61,10 @@ _STATUS_OUTCOMES: dict[tuple[str, str], TransportOutcome] = {
     ("verify", "verification_failed"): TransportOutcome.FAIL,
     ("run", "verified"): TransportOutcome.SUCCESS,
     ("run", "indexed"): TransportOutcome.TRANSPORT_ONLY,
+    # Table v3: a section filter matched nothing, so the bundle holds no section.
+    ("run", "no_matching_sections"): TransportOutcome.TRANSPORT_ONLY,
+    # Table v3: an application-number filter (slice or whole bundle) matched nothing.
+    ("run", "no_matching_applications"): TransportOutcome.TRANSPORT_ONLY,
     ("run", "verification_failed"): TransportOutcome.FAIL,
     ("run", "ambiguous"): TransportOutcome.FAIL,
     ("run", "unknown"): TransportOutcome.FAIL,
