@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from odd.diffs.engine import DiffEngine
 from odd.errors import SourceNotFound
 from odd.models import DiffVerificationCheck, DiffVerificationResult
+from odd.models.diff import DailyMedHistoryEntry
 from odd.provenance.canonical import canonical_diff_json_bytes, canonical_json_bytes
 from odd.provenance.hashing import sha256_bytes
 from odd.provenance.identifiers import section_diff_id
@@ -83,25 +84,42 @@ class DiffVerifier:
         deterministic_timestamp_ok = False
         if json_ok and engine_ok:
             try:
-                old = (
-                    self.repository.get_stored_document(str(record["old_document_id"]))
-                    if record["old_document_id"]
-                    else None
-                )
-                new = (
-                    self.repository.get_stored_document(str(record["new_document_id"]))
-                    if record["new_document_id"]
-                    else None
-                )
                 ordering_payload = payload.get("ordering", {})
                 snapshot_id = (
                     str(ordering_payload.get("history_snapshot_id"))
                     if ordering_payload.get("history_snapshot_id")
                     else None
                 )
-                _selected, entries = self.repository.get_history_entries(
-                    str(record["lineage_id"]), snapshot_id
+                # Replay the history the diff was made with: its own snapshot, or
+                # none at all when no history was known yet. History stored since
+                # must not change what the stored diff is checked against.
+                use_history = snapshot_id is not None
+                old = (
+                    self.repository.get_stored_document(
+                        str(record["old_document_id"]),
+                        history_snapshot_id=snapshot_id,
+                        use_history=use_history,
+                    )
+                    if record["old_document_id"]
+                    else None
                 )
+                new = (
+                    self.repository.get_stored_document(
+                        str(record["new_document_id"]),
+                        history_snapshot_id=snapshot_id,
+                        use_history=use_history,
+                    )
+                    if record["new_document_id"]
+                    else None
+                )
+                if snapshot_id is None:
+                    # The diff was made before any history was known. Replay
+                    # exactly that, not history stored since.
+                    entries: tuple[DailyMedHistoryEntry, ...] = ()
+                else:
+                    _selected, entries = self.repository.get_history_entries(
+                        str(record["lineage_id"]), snapshot_id
+                    )
                 ordering = determine_version_order(
                     old,
                     new,
