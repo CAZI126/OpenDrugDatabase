@@ -20,6 +20,8 @@ from mcp.server import Server
 
 from odd.mcp.tools import OddTools, ToolError
 
+BAD_ARGUMENT = "BAD_ARGUMENT"
+
 SERVER_NAME = "odd"
 SERVER_INSTRUCTIONS = (
     "ODD delivers official primary-source drug labeling with provenance and "
@@ -263,10 +265,10 @@ def dispatch(tools: OddTools, name: str, arguments: dict[str, Any]) -> dict[str,
 
     try:
         if name == "odd_find_documents":
-            return tools.find_documents(str(arguments.get("query", "")))
+            return tools.find_documents(_text(arguments, "query") or "")
         if name == "odd_get_section_index":
             return tools.get_section_index(
-                str(arguments.get("set_id", "")), arguments.get("source_version")
+                _text(arguments, "set_id") or "", _text(arguments, "source_version")
             )
         if name == "odd_find_in_document":
             terms = arguments.get("terms") or []
@@ -275,23 +277,17 @@ def dispatch(tools: OddTools, name: str, arguments: dict[str, Any]) -> dict[str,
             if not isinstance(terms, list):
                 raise ToolError("BLANK_QUERY", "terms must be a list of non-blank text")
             return tools.find_in_document(
-                str(arguments.get("set_id", "")),
+                _text(arguments, "set_id") or "",
                 terms,
-                arguments.get("source_version"),
+                _text(arguments, "source_version"),
             )
         if name == "odd_get_evidence_slice":
-            codes = arguments.get("section_codes") or []
-            if isinstance(codes, str):
-                codes = [codes]
-            locators = arguments.get("section_locators") or []
-            if isinstance(locators, str):
-                locators = [locators]
             return tools.get_evidence_slice(
-                str(arguments.get("set_id", "")),
-                [str(code) for code in codes],
-                arguments.get("application_number"),
-                arguments.get("source_version"),
-                [str(locator) for locator in locators],
+                _text(arguments, "set_id") or "",
+                _text_list(arguments, "section_codes"),
+                _text(arguments, "application_number"),
+                _text(arguments, "source_version"),
+                _text_list(arguments, "section_locators"),
                 # Absent means off; anything else must be true or false, and the
                 # tool refuses it otherwise rather than read "false" as on.
                 arguments.get("include_subsections", False)
@@ -300,23 +296,66 @@ def dispatch(tools: OddTools, name: str, arguments: dict[str, Any]) -> dict[str,
             )
         if name == "odd_verify_document":
             return tools.verify_document(
-                str(arguments.get("set_id", "")),
-                arguments.get("application_number"),
-                arguments.get("source_version"),
-                arguments.get("unii"),
+                _text(arguments, "set_id") or "",
+                _text(arguments, "application_number"),
+                _text(arguments, "source_version"),
+                _text(arguments, "unii"),
             )
         if name == "odd_compose_answer":
-            max_chars = arguments.get("max_chars")
             return tools.compose_answer(
-                str(arguments.get("set_id", "")),
-                arguments.get("source_version"),
-                arguments.get("question_type"),
+                _text(arguments, "set_id") or "",
+                _text(arguments, "source_version"),
+                _text(arguments, "question_type"),
                 _quotes_argument(arguments),
-                int(max_chars) if max_chars is not None else None,
+                _whole_number(arguments, "max_chars"),
             )
     except ToolError as error:
         return error.as_dict()
     return ToolError("UNKNOWN_TOOL", f"no such tool: {name}", tool=name).as_dict()
+
+
+def _bad_argument(key: str, expected: str, value: object) -> ToolError:
+    return ToolError(
+        BAD_ARGUMENT,
+        f"{key} must be {expected}",
+        argument=key,
+        received_type=type(value).__name__,
+    )
+
+
+def _text(arguments: dict[str, Any], key: str) -> str | None:
+    """#54 K14: a text argument is text or absent; anything else is refused."""
+
+    value = arguments.get(key)
+    if value is None or isinstance(value, str):
+        return value
+    raise _bad_argument(key, "text", value)
+
+
+def _text_list(arguments: dict[str, Any], key: str) -> list[str]:
+    """One text or a list of texts; a number or None inside is refused, not stringified."""
+
+    value = arguments.get(key)
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return value
+    raise _bad_argument(key, "text or a list of text", value)
+
+
+def _whole_number(arguments: dict[str, Any], key: str) -> int | None:
+    value = arguments.get(key)
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise _bad_argument(key, "a whole number", value)
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    raise _bad_argument(key, "a whole number", value)
 
 
 def _quotes_argument(arguments: dict[str, Any]) -> list[str]:
