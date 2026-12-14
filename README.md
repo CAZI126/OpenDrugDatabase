@@ -325,6 +325,16 @@ Normalized canonical JSON excludes retrieval time and URL. Canonical diff JSON f
 and absolute paths remain in source/generation metadata. Therefore different ingestion locations
 or times do not masquerade as regulatory label changes.
 
+The database stores the absolute path each preserved DailyMed `label.xml` and `metadata.json`
+was written to. If the data folder is moved, or the database is opened on another machine,
+`verify`, `diff` and `verify-diff` read the same file under the current `--data-dir`'s
+`raw/dailymed/{set_id}/{source_version}/` when it is there, and the stored path otherwise.
+The stored paths are not rewritten, and the SHA-256 and metadata checks still decide whether
+the file found is the right one. `verify` names the path it read when it differs from the
+stored one; a diff's generation metadata keeps the stored path. If `--database` names a
+database built with another `--data-dir`, the files under the current `--data-dir` are
+the ones checked.
+
 `SOURCE_CHANGED` is the only single-cause classification treated as a regulatory source update.
 `MULTIPLE_CAUSES` lists its individual components so callers can tell whether source bytes changed.
 
