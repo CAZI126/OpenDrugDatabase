@@ -62,9 +62,11 @@ TOOL_DEFINITIONS: list[types.Tool] = [
     types.Tool(
         name="odd_find_documents",
         description=(
-            "List every preserved document whose own title, brand name, generic "
-            "name, or active ingredient matches the query. Returns all matches "
-            "with their identities; ODD does not choose between them."
+            "List every document in the preserved-document catalog whose own "
+            "title, brand name, generic name, or active ingredient matches the "
+            "query. Returns all matches with their identities; ODD does not choose "
+            "between them. A document preserved after the catalog was last built "
+            "is not listed until the catalog is rebuilt."
         ),
         inputSchema={
             "type": "object",
