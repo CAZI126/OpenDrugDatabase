@@ -28,7 +28,9 @@ class Top10Transport:
         fixture = json.loads(FIXTURE.read_bytes())
         self.queries: dict[str, list[dict[str, object]]] = fixture["queries"]
         if resolve_omeprazole:
-            self.queries["omeprazole"][1]["spl_version"] = "19"
+            # Versions are not compared across labels (audit D8), so the tie is
+            # resolved by making the second label ineligible instead.
+            self.queries["omeprazole"][1]["status"] = "archived"
         self.reverse_results = reverse_results
         self.fetch_failure_ingredient = fetch_failure_ingredient
         self.parser_failure_ingredient = parser_failure_ingredient
