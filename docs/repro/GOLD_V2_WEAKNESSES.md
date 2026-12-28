@@ -1,54 +1,71 @@
-# Gold V2 で見つかった弱点の再現と物差し（調査のみ・修正なし）
+# Gold V2 weaknesses: reproductions and pass criteria
 
-- 始めた時点の main：`b629c22ce3113c97ef562308aa12318cc38976e8`（PR #12 のマージ）
-- odd-tracker：`2a19962dc26b5eae040c594082d9a5848a4abec6`
-- 作業ブランチ：`investigate/gold-v2-weaknesses`
-- 再現テスト：`tests/repro/test_gold_v2_weaknesses.py`（3本。どれも `xfail(strict=True)`）
-- 材料：リポジトリにある Eliquis（アピキサバン）の試験用 XML だけ。Gold V2 の10成分は使っていない。ネット0回。
+- `main` at the start: `b629c22ce3113c97ef562308aa12318cc38976e8` (merge of PR #12)
+- Project tracker (private) at the start: `2a19962dc26b5eae040c594082d9a5848a4abec6`
+- Working branch: `investigate/gold-v2-weaknesses` (merged as PR #13, `2b9cc3c`)
+- Reproduction tests: `tests/repro/test_gold_v2_weaknesses.py` (three tests, first committed as `xfail(strict=True)`)
+- Material: only the Eliquis (apixaban) fixtures already in this repository. None of the ten Gold V2 ingredients was used. No network access.
 
-この文書は**修正の前に**書いた。物差しは、直したあとに動かさない。
+The pass criteria below were written **before** any fix, and were not moved after it
+except where recorded. This document was first written in Japanese; that version is
+kept in the git history (`2b9cc3c`).
 
-## 物差し（何をもって「直った」とするか）
+Tracker numbers such as T#29 refer to the private project tracker, not to GitHub issues.
 
-| | 失敗 | 直ったと言える条件 | 変えてはいけないもの |
+## Pass criteria
+
+| | Failure | Fixed when | Must not change |
 |---|---|---|---|
-| R1 | S1-02 型（取得） | 目次で `section_code: "UNKNOWN"` と出た節を、その `"UNKNOWN"` で頼んだとき、答え（またはエラー）に、コードのない節の `evidence_locator` が**全部**書いてある | Gold V2 の text・section_sha256・採点に使う出力 |
-| R2 | S1-09 型（AIの回答） | 表を持つ節は**すべて**、`text` が表の行をつぶしていることを、節の中で機械に読める形で言う（`text_flattens_tables: true`） | 同上。`text` そのものは変えない（#3 の決まり） |
-| R3 | Highlights の見落とし | 文書の Highlights（`excerpt`）**9個すべて**が、文書全体の slice の中に、書いてあるとおりの文で入っている | 同上。Highlights は `text` と section_sha256 の**外**に入れる |
+| R1 | S1-02 type (retrieval) | A section the index shows as `section_code: "UNKNOWN"`, requested by that `"UNKNOWN"`, gets an answer (or error) that names the `evidence_locator` of **every** section that states no code | Gold V2 `text`, `section_sha256`, and every output used for scoring |
+| R2 | S1-09 type (AI answer) | **Every** section that has tables says, in the section and machine-readably, that its `text` flattens the table rows (`text_flattens_tables: true`) | Same. `text` itself is not changed (decision in T#3) |
+| R3 | Missed Highlights | **All 9** Highlights excerpts of the document appear in a whole-document slice, as written | Same. Highlights go **outside** `text` and `section_sha256` |
 
-R2 は「ODD が出すもの」の物差し。AI の答えそのものの物差しは別に、**表の問題で、答えに要る行が1つも落ちていない（落ちた行 0）**とする。これは AI を走らせないと測れないので、PC で #33（表セット）として測る。
+R2 measures what ODD hands over. The AI answer itself has its own criterion:
+**on table questions, no row the answer needs is dropped (0 dropped rows)**. That
+cannot be measured without running an AI, so it is measured on the local machine as
+the table set (T#33).
 
-## 今の結果（修正前）
+## Before the fix
 
-`pytest --runxfail tests/repro` で3本とも落ちる（＝失敗を再現できた）。
+All three tests fail under `pytest --runxfail tests/repro`, which reproduces the failures.
 
-- R1：コードのない2節に、たどり着く手がかりが0個
-- R2：表を持つ10節のどれにも、警告がない。1つ目の表の本文2行は、`text` の中で切れ目なく1続きになっている
-- R3：Highlights 9個のうち、書いてあるとおりに返ったのは0個
+- R1: no route to either of the 2 sections that state no code
+- R2: none of the 10 table sections carries a warning. Two body rows of the first table run together in `text` with no boundary
+- R3: 0 of the 9 Highlights excerpts come back as written
 
-全体の試験：610 passed, 3 xfailed（既存の試験は1つも変わらない）。
+Whole suite: 610 passed, 3 xfailed (no existing test changed).
 
-## 修正のあと（2026-12-04、PO の「おすすめで」を受けて。順は R3 → R1 → R2）
+## After the fix (2026-12-04, order R3 → R1 → R2)
 
-| | 直したこと | 物差しの結果 |
+| | Change | Result |
 |---|---|---|
-| R3 | 節ごとに `highlights`（中身・印つきの中身・位置）を足す。`text` と section_sha256 の外。slice の版 1.4.0 → 1.5.0 | **まだ不合格（PO 判断待ち）**。下を見る |
-| R1 | `"UNKNOWN"` を頼まれたら `codeless_section_locators` と一言を返す。`docs/mcp.md` を今の作りに合わせた | 合格 |
-| R2 | 表を持つ節に `text_flattens_tables: true`。道具の説明に「行は tables を読む」 | 合格 |
+| R3 | Each section gains `highlights` (text, marked text, locator), outside `text` and `section_sha256`. Slice schema 1.4.0 → 1.5.0 | Pass under the revised criterion (see below) |
+| R1 | A request for `"UNKNOWN"` returns `codeless_section_locators` and a note. `docs/mcp.md` brought up to date | Pass |
+| R2 | `text_flattens_tables: true` on table sections; the tool description says to read rows from `tables` | Pass |
 
-全体の試験：612 passed, 1 xfailed（R3）。parser・section_sha256・`text` は触っていない。
+Parser, `section_sha256` and `text` were not touched. Whole suite: 613 passed.
 
-### 物差しの失敗（消さずに残す）
-R3 の物差しは「書いてあるとおりの文」を、空白まで含めて比べていた。直したあと、9個すべてが `highlights` に返り、**空白を除けば9個とも1字も違わない**。それでも7個は不合格のまま。ODD はブロックの境目に空白を1つ入れる決まりで（例：原文 `EVENTS(B)` → `EVENTS (B)`）、`text` も同じ決まりで作っている。物差しが、この決まりを数に入れていなかった。
+### A criterion that failed (kept on record)
+The first R3 criterion compared the excerpts as written, **whitespace included**.
+After the fix all 9 excerpts came back in `highlights`, and **all 9 match the source
+character for character once whitespace is ignored**, yet 7 still failed. ODD puts a
+single space at every block boundary (source `EVENTS(B)` → `EVENTS (B)`), the same
+rule it uses for every `text`. The criterion had not allowed for that rule.
 
-物差しは PO なしに動かさない。案：「空白を除いて1字も違わない」に直し、元の物差しと、直した理由はここに残す。
+The criterion was not changed without the product owner. **Decision (2026-12-04
+14:00 JST): the R3 criterion becomes "all 9 Highlights excerpts appear in the slice,
+identical once whitespace is ignored".** R3 passes under it. The original criterion
+(whitespace included) is kept in the table above.
 
-**PO の決定（2026-12-04 14:00）：案のとおり直す。** R3 の物差しは「Highlights 9個すべてが、空白を除いて1字も違わずに slice の中にある」に変わった。新しい物差しで R3 は合格。元の物差し（空白も比べる）は上の表に残している。
+### Gold V2 check (2026-12-04, before merge)
+On the local machine, the 10 Gold V2 documents were read with `main` (`b629c22`) and
+with the branch (`e83d807`). Across all 630 sections the output is identical: `text`,
+`text_marked`, headings, tables, evidence, and the section index. `verify` is ok for
+all 10. The only additions are 85 `highlights` entries and `text_flattens_tables` on
+51 sections. No slice files were stored locally (only `index.json`, whose schema is
+unchanged), so nothing needed rebuilding.
 
-全体の試験：613 passed。
-
-### 範囲の外として残したもの
-- 目次（index）に「この節に Highlights がある」印を付けるのは、parser を変える必要があるのでやめた。
-- 図の説明文（observationMedia）と subject は #29 で扱う。
-- Gold V2 の10件で出力が変わらないことの確認は、文書が PC にあるので PC で行う（#32 のやり方）。
-- AI の答えで行が落ちないか（落ちた行 0）は、#33 の表セットで測る。
+### Left out of scope
+- A marker in the section index for "this section has Highlights" needs a parser change, so it was left out.
+- Figure captions (`observationMedia`) and `subject` are handled in T#29.
+- Whether an AI drops rows (0 dropped rows) is measured with the table set in T#33.
