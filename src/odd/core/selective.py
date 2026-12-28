@@ -22,12 +22,15 @@ from pathlib import Path
 from typing import Any
 
 from odd.constants import PARSER_VERSION
+from odd.core.drugsfda import DRUGSFDA_RECORD_VERSION
 from odd.core.evidence import UNKNOWN, relative_to_root
 from odd.core.markup import MARKUP_VERSION
 from odd.core.tables import (
     TABLES_SCHEMA_VERSION,
     footnote_ids,
+    media_by_id,
     section_highlights,
+    section_images,
     section_layout,
 )
 from odd.errors import ProvenanceValidationFailure
@@ -37,12 +40,16 @@ from odd.provenance.canonical import canonical_json_bytes
 from odd.provenance.hashing import sha256_bytes
 
 CORE_INDEX_SCHEMA_VERSION = "odd-core-index/1.0.0"
-CORE_SLICE_SCHEMA_VERSION = "odd-core-evidence-slice/1.5.0"
+CORE_SLICE_SCHEMA_VERSION = "odd-core-evidence-slice/1.6.0"
 
 COMPLETE = "COMPLETE"
 INCOMPLETE = "INCOMPLETE"
 FOUND = "FOUND"
 NOT_FOUND = "NOT_FOUND"
+# A requested application number the label itself does not state. ODD links
+# only the numbers a label states, so the FDA archive is never consulted for
+# such a number, and this is not the archive's NOT_FOUND (audit D5).
+NOT_IN_LABEL = "NOT_IN_LABEL"
 
 _INDEX_NOTE = (
     "This index states what the source contains. It carries no section text and no "
@@ -225,6 +232,8 @@ def regulatory_index(
         counts[number] = dict(sorted(per_table.items()))
     return {
         "application_numbers": sorted(set(numbers)),
+        # The per-table counts follow what an FDA record cites (audit D4).
+        "record_version": DRUGSFDA_RECORD_VERSION,
         "archive_sha256": str(archive.get("raw_sha256", UNKNOWN)),
         "archive_raw_path": str(archive.get("raw_path", UNKNOWN)),
         "available_tables": tables,
@@ -245,6 +254,7 @@ def build_slice_payload(
     regulatory_archive: dict[str, str] | None = None,
     section_payload: Any,
     include_subsections: bool = False,
+    label_application_numbers: tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
     """Return exactly the passages and FDA rows that were named, and nothing else.
 
@@ -252,6 +262,13 @@ def build_slice_payload(
     section also brings all of its descendants, and each descendant that was not
     itself named records the nearest named section it came with. Off, the slice
     is exactly what it has always been, byte for byte.
+
+    ``label_application_numbers`` are the approval identifiers the label itself
+    states, in any form, or ``None`` when they were not read. Every requested
+    application number gets an answer in ``completeness``: the link status when
+    the archive was consulted for it, ``NOT_IN_LABEL`` when the label does not
+    state it, and ``UNKNOWN`` when the label states it but no link was made
+    (FDA not consulted, or a form ODD does not link).
     """
 
     identity = raw.identity
@@ -273,12 +290,19 @@ def build_slice_payload(
     }
     present_locators = {section.source_locator for section in normalized.sections}
     sources = regulatory_sources or []
-    wanted_numbers = {value.strip().casefold() for value in requested_application_numbers}
+    wanted_numbers = {
+        value.strip().casefold() for value in requested_application_numbers if value.strip()
+    }
+    # The "label states no identifier" placeholder is not an application, so a
+    # request for the word UNKNOWN never selects it (audit D5).
     kept = [
         source
         for source in sources
         if not wanted_numbers
-        or str(source.get("application_number", "")).casefold() in wanted_numbers
+        or (
+            str(source.get("application_number", "")) != UNKNOWN
+            and str(source.get("application_number", "")).casefold() in wanted_numbers
+        )
     ]
     return {
         "schema_version": CORE_SLICE_SCHEMA_VERSION,
@@ -351,14 +375,45 @@ def build_slice_payload(
             "regulatory_index": (
                 _regulatory_completeness(sources) if include_drugsfda else UNKNOWN
             ),
-            "requested_application_numbers": {
-                str(source.get("application_number", UNKNOWN)): str(
-                    source.get("link", {}).get("status", UNKNOWN)
-                )
-                for source in kept
-            },
+            "requested_application_numbers": _application_answers(
+                kept, requested_application_numbers, label_application_numbers
+            ),
         },
     }
+
+
+def _application_answers(
+    kept: list[dict[str, Any]],
+    requested: tuple[str, ...],
+    stated: tuple[str, ...] | None,
+) -> dict[str, str]:
+    """Answer for every requested application number, and for every cited one.
+
+    A number the archive was consulted for keeps its link status, exactly as
+    before. Any other requested number is answered too, never dropped: the label
+    not stating it is ``NOT_IN_LABEL``; the label stating it with no link made
+    (not asked, no archive preserved, or a form ODD does not link) is
+    ``UNKNOWN``. Matching is case-blind, as the selection of rows is, so a
+    number is answered once, under its upper-case spelling as the label's are.
+    """
+
+    answers = {
+        str(source.get("application_number", UNKNOWN)): str(
+            source.get("link", {}).get("status", UNKNOWN)
+        )
+        for source in kept
+    }
+    answered = {number.casefold() for number in answers}
+    in_label = None if stated is None else {number.casefold() for number in stated}
+    for value in sorted({value.strip() for value in requested if value.strip()}):
+        key = value.casefold()
+        if key in answered:
+            continue
+        answered.add(key)
+        answers[value.upper()] = (
+            NOT_IN_LABEL if in_label is not None and key not in in_label else UNKNOWN
+        )
+    return answers
 
 
 def _descendants_of(
@@ -417,6 +472,7 @@ def _with_tables(items: list[dict[str, Any]], raw: RawDocument) -> list[dict[str
     by_locator = {value: element for element, value in locators.items()}
     parents = {child: parent for parent in root.iter() for child in parent}
     names = footnote_ids(root)
+    media = media_by_id(root)
     for item in items:
         locator = item["evidence"]["xml_locator"]
         element = by_locator.get(locator)
@@ -439,6 +495,11 @@ def _with_tables(items: list[dict[str, Any]], raw: RawDocument) -> list[dict[str
         item["heading_marked"] = layout["heading_marked"]
         # Highlights sit outside <text>: returned beside it, never dropped silently.
         item["highlights"] = section_highlights(element, locators=locators, names=names)
+        # A figure's caption sits outside <text>, often in another section: returned
+        # beside the [image: ...] marks it belongs to (audit D2).
+        item["images"] = section_images(
+            element, locators=locators, names=names, media=media
+        )
     return items
 
 
@@ -461,8 +522,10 @@ def slice_fingerprint(payload: dict[str, Any]) -> str:
     so they belong in the name.
 
     A request that names no locator keeps the fingerprint it has always had, so
-    slice files already written stay reachable. Anything naming a locator, or
-    asking for subsections (#5), is fingerprinted over canonical JSON instead,
+    slice files already written stay reachable. Anything naming a locator,
+    asking for subsections (#5), or asking for Drugs@FDA rows (audit D3, since
+    those rows change the contents as much as a section does) is fingerprinted
+    over canonical JSON instead,
     which separates the fields structurally rather than by a delimiter a value
     could itself contain. The
     two forms cannot be confused: canonical JSON begins with a brace, and no
@@ -477,7 +540,8 @@ def slice_fingerprint(payload: dict[str, Any]) -> str:
     locators = request.get("requested_section_locators", [])
     numbers = request.get("requested_application_numbers", [])
     subsections = request.get("include_subsections") is True
-    if not locators and not subsections:
+    drugsfda = request.get("include_drugsfda") is True
+    if not locators and not subsections and not drugsfda:
         material = f"{','.join(codes)}|{','.join(numbers)}".encode()
     else:
         material = canonical_json_bytes({
@@ -485,5 +549,6 @@ def slice_fingerprint(payload: dict[str, Any]) -> str:
             "requested_section_codes": list(codes),
             "requested_section_locators": list(locators),
             **({"include_subsections": True} if subsections else {}),
+            **({"include_drugsfda": True} if drugsfda else {}),
         })
     return sha256_bytes(material)[:12]

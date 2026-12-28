@@ -161,6 +161,7 @@ A section that states no `<code>` is shown in the index as `section_code:
 
 Each returned section carries `section_code`, `section_title`, `text`, `tables`,
 `highlights` (the section's Highlights excerpts, each with its `xml_locator`),
+`images` (see below),
 `text_flattens_tables` (true when `text` runs table rows together; read rows
 from `tables`), and an `evidence` block with `xml_locator`, `section_sha256`, `text_sha256`, `raw_path`,
 and `raw_sha256`. The `document` block carries the source URL, version, effective
@@ -190,6 +191,35 @@ footnote's own body is not counted for the cell. Highlights `text_marked` shows 
 the same way. A slice written before these versions is reported as
 `unverifiable_version`; rebuild it to verify it.
 
+Since `odd-markup/1.3.0` (audit D9 in odd-tracker #54), a list item keeps the start of its
+content on the mark's line (`- Take with food.`, not `-` and the text on the next line),
+unless the item opens with a nested list, which stays on its own lines. Whatever is inside a
+`<table>` but outside its caption and cells follows the `[table: N]` mark on the next line
+instead of being left out: loose words, and the marks of footnotes, images and nested tables
+placed there. A footnote placed there shows only its mark, as in a cell; its body is in that
+table's `footnotes`. `text` is unchanged.
+
+A section shows a figure only as `[image: ID]` in `text_marked`. Its caption is the
+`<text>` of the `<observationMedia>` that ID names, which often sits in another part of the
+document, outside the section's `<text>`. Each section now carries `images`
+(`odd-section-tables/1.5.0`, audit D2 in odd-tracker #54): one entry per image its own
+heading, Highlights excerpts or `<text>` shows, in source order. `place` says which field
+shows its `[image: ...]` mark: `{"in": "heading"}` (`heading_marked`), `{"in": "highlights",
+"index": i}`, `{"in": "tables", "index": n}` (a cell, caption or footnote of that table) or
+`{"in": "text"}` (`text_marked`); within one place the entries follow the marks in order.
+Since `odd-section-tables/1.6.0` (audit D9 review), an image inside a table but outside its
+caption, cells and footnotes is placed where that table's own mark shows (`text`, or the
+cell, caption or footnote of an outer table that holds it), because its mark follows the
+`[table: N]` mark there; before, it was placed in that table though no field of it showed
+the mark.
+An entry also gives `referenced_object`, `status`, the figure's `xml_locator`, `caption`,
+`caption_marked` and `file` (the image file the figure's `<value>` names). A figure with no
+`<text>` has the caption `""`. The plain `caption` keeps a footnote's words in place, since a
+figure has no footnote list beside it as a table has. Nothing is guessed: a mark whose ID
+names no figure has `status` `not_found`, an ID shared by two figures has `ambiguous`, and
+both have no caption. Images of a child section belong to that section. `text` and the
+section hash do not contain captions and are not changed.
+
 Supplying `application_number` also returns the Drugs@FDA record under
 `drugs_fda`, linked by **exact application-number identity only** — brand name,
 ingredient, and sponsor never create a link, and a prefix or a bare number is a
@@ -202,6 +232,17 @@ different application. `drugs_fda.status` distinguishes three things, and
 | `NOT_FOUND` | the archive was read and names no such application |
 | `NOT_PRESERVED` | no archive is preserved here, so there was nothing to read |
 | `UNKNOWN` | no `application_number` was supplied, so FDA was not consulted |
+
+Every FDA fact is cited by the archive row it was read from (`rows`): the application,
+product and submission rows, and, since `odd-drugsfda-record/2.0.0` (audit D4 in
+odd-tracker #54), the `MarketingStatus.txt` row and the `MarketingStatus_Lookup.txt` row a
+product's `marketing_status` is read from. A status the source does not settle is `UNKNOWN`
+and the `diagnostic` says why: an ID the lookup does not state, an ID the lookup states with
+two different descriptions, or a product with two different statuses. A table missing from the preserved archive was
+never read, so its part of the record is `UNKNOWN` (for example `products: "UNKNOWN"`) and
+the link's `diagnostic` names the table; an empty list means the table was read to the end
+and states nothing for this application. An FDA record, or an index's FDA counts, written
+before this version is reported as `unverifiable_version`; rebuild it to verify it.
 
 ### `odd_verify_document`
 
@@ -238,6 +279,14 @@ cited row's `zip_member`, `row_number` and `row_sha256`, and its own `result`.
 With no archive preserved, that half is `NOT_PRESERVED` and the label's own
 verification stands on its own rather than being dragged down with it.
 
+A Drugs@FDA line that is not valid UTF-8 is still read, with U+FFFD in place of each part
+Python cannot decode, but its row then also records `row_replaced_sequences` (how many
+replacement characters were put in) and `row_bytes_sha256` (the digest of the line's own
+bytes). When the table's header line needed replacing, the row records
+`header_replaced_sequences` and `header_bytes_sha256` the same way (audit D10 in
+odd-tracker #54). Re-verification re-reads those bytes, so a changed byte that reads as the
+same U+FFFD is caught. A row that decodes cleanly carries none of these fields.
+
 Bytes that no longer agree with their own immutable manifest are reported as
 `FAILED` — that is the answer this tool exists to give. Only having nothing to
 verify is an error.
@@ -263,7 +312,9 @@ Returns the whole preserved label as an answer body that ODD assembles itself (o
 Every image is shown as a named marker that carries the label's own image description.
 
 `question_type` (pediatric, geriatric, interactions, preg_lact, hepatic, renal, abuse, contra, boxed)
-only moves the matching chapters to the top. Nothing is ever left out.
+only moves the matching chapters to the top. Nothing is ever left out. Any other value is
+refused with `BAD_ARGUMENT`, so a misspelt type is never answered in plain label order.
+The check is case-sensitive; surrounding spaces are ignored, and a blank value means label order.
 
 Before returning, ODD checks the body of the answer against the raw label:
 - every text unit (paragraph, list item, table cell, title, caption), every piece of text written

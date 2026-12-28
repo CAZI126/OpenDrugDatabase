@@ -52,9 +52,21 @@ section also brings all of its subsections, each marked with
 so verification rebuilds the same slice. The switch applies to `--slice` only and
 is refused with `--index-only`. Two limits: subsections are found through the
 parent links the parser builds from the label's own section tree, so a slice is
-only as right as that tree; and the slice schema version did not change, so an
-ODD older than this switch reports such a slice as differing rather than as
-`unverifiable_version`.
+only as right as that tree; and the slice schema version did not change with the
+switch, so an ODD older than this switch reports such a slice as differing
+rather than as `unverifiable_version`.
+
+Every application number a slice is asked for (`--application-number`) gets an
+answer in `completeness.requested_application_numbers`. One the archive was
+consulted for keeps its link status (`EXACT`, `NOT_FOUND`, ...). One the label
+itself does not state is `NOT_IN_LABEL`: ODD links only the numbers a label
+states, so the FDA archive was never consulted for it, which is different from
+the archive's `NOT_FOUND`. One the label states with no link made (FDA not
+asked, no archive preserved, or an identifier form ODD does not link, such as
+an OTC monograph `M012`) is `UNKNOWN`. Slices written before this answer existed
+are `odd-core-evidence-slice/1.5.0` and now report `unverifiable_version`. The
+MCP tools do not use this answer yet: for a number the label does not state,
+their `drugs_fda.status` and `drugs_fda_linkage.result` still read `NOT_FOUND`.
 
 ODD does not select a drug, rank a manufacturer, adjudicate a medical claim, or
 guess a missing fact. What it has not confirmed it reports as `UNKNOWN`, and it
@@ -137,11 +149,15 @@ so they are intentionally omitted.
 
 For each ingredient ODD preserves the exact lookup response, classifies every candidate, records
 accepted and rejected evidence, and either selects one validation label or exposes an unresolved
-state. The `dailymed-top10-validation-selection/2.0.0` policy requires explicit human, current,
+state. The `dailymed-top10-validation-selection/3.0.0` policy requires explicit human, current,
 prescription, single-ingredient metadata; excludes combinations, repackaged, archived, non-human,
-OTC, incomplete, and unsupported candidates; then prefers exact name, higher numeric source
-version, and later publication date. Candidates still tied on authoritative fields require manual
-review—response order and lexical `set_id` never manufacture a winner. One selected label is only
+OTC, incomplete, and unsupported candidates; then prefers exact name. DailyMed numbers source
+versions per `set_id`, so higher numeric source version and later publication date only break
+ties inside one label; each label is represented by its best version, and when the top
+candidates come from different labels (a candidate without a `set_id` counts as its own label),
+the selection is `MULTIPLE_EQUIVALENT_CANDIDATES` and requires manual review (2.0.0 compared
+version numbers across labels). Candidates still tied on authoritative fields require manual review—response order and
+lexical `set_id` never manufacture a winner. One selected label is only
 one deterministic validation label; it does not represent every formulation, route, manufacturer,
 or product for that ingredient.
 
@@ -160,8 +176,9 @@ DailyMed detail evidence. It first uses the smaller packaging metadata endpoint 
 XML only for an explicitly capped set of candidates that may still compete. Every extracted fact
 is `PROVEN_TRUE`, `PROVEN_FALSE`, `UNKNOWN`, or `CONFLICT` and retains a JSON/XML locator,
 source identity, raw hash, and versioned extractor rule. A source-version mismatch, incomplete
-candidate coverage, conflicting evidence, missing non-repackager proof, or authoritative tie stops
-selection. Previous decisions remain immutable revisions, and successful XML is reused for ingest
+candidate coverage, conflicting evidence, missing non-repackager proof, eligible candidates from
+more than one `set_id`, or authoritative tie stops selection
+(`dailymed-top10-enriched-selection/2.0.0`; 1.0.0 compared version numbers across labels). Previous decisions remain immutable revisions, and successful XML is reused for ingest
 rather than downloaded again. See the
 [ODD-005 enrichment runbook](docs/odd005-enrichment-runbook.md) for the official contract,
 mandatory request/byte budgets, canary gates, source drift, resume, and report semantics.
@@ -218,6 +235,16 @@ odd-legacy verify-diff --diff <DIFF_ID>
 The default diff is clearly labeled as a textual source diff, not clinical interpretation.
 `--format json` emits the structured artifact plus its canonical SHA and separate generation
 metadata. Verification failures and ambiguous or incomplete selectors return non-zero status.
+
+A diff is identified by its two documents and the diff engine version, and records the
+DailyMed history it was ordered against. Asking for the same pair again after a newer
+history was stored returns the stored diff unchanged, ordered against the history it was
+made from (or without one, if none was stored then). The same holds when the pair was
+diffed by an earlier diff engine version: the new diff uses the history recorded for the
+pair. The result names the newer history (`newer_history_snapshot_id` and
+`history_note` in JSON, a `History:` line in text) and does not use it. There is no
+option yet to rebuild a stored pair against the newer history; the stored diff is
+not refreshed.
 
 Place isolated-storage options before the command:
 
@@ -325,6 +352,16 @@ Normalized canonical JSON excludes retrieval time and URL. Canonical diff JSON f
 and absolute paths remain in source/generation metadata. Therefore different ingestion locations
 or times do not masquerade as regulatory label changes.
 
+The database stores the absolute path each preserved DailyMed `label.xml` and `metadata.json`
+was written to. If the data folder is moved, or the database is opened on another machine,
+`verify`, `diff` and `verify-diff` read the same file under the current `--data-dir`'s
+`raw/dailymed/{set_id}/{source_version}/` when it is there, and the stored path otherwise.
+The stored paths are not rewritten, and the SHA-256 and metadata checks still decide whether
+the file found is the right one. `verify` names the path it read when it differs from the
+stored one; a diff's generation metadata keeps the stored path. If `--database` names a
+database built with another `--data-dir`, the files under the current `--data-dir` are
+the ones checked.
+
 `SOURCE_CHANGED` is the only single-cause classification treated as a regulatory source update.
 `MULTIPLE_CAUSES` lists its individual components so callers can tell whether source bytes changed.
 
@@ -382,9 +419,10 @@ CI runs these checks independently on Python 3.12 and never contacts DailyMed.
   archive path (`archive_raw_path`), or if the archive it names is no longer
   preserved; rebuild it.
 - Highlights excerpts (`section/excerpt`) are returned in a section's
-  `highlights`, outside its `text` and its hash. Other content outside `<text>`
-  (figure captions in `observationMedia`, `subject`) is still not returned; see
-  the tracker item on Highlights.
+  `highlights`, outside its `text` and its hash. Figure captions
+  (`observationMedia`) are returned in a section's `images`, beside the
+  `[image: ...]` marks they belong to, also outside `text` and its hash (audit
+  D2). `subject` is still not returned; see the tracker item on Highlights.
 
 - The parser supports the reviewed common HL7 v3 SPL structures. Multiple `structuredBody`
   elements, DTD/entity declarations, unsupported date forms, archives without exactly one SPL XML

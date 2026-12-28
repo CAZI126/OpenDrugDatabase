@@ -46,20 +46,29 @@ MARKETING_STATUS_LOOKUP = "MarketingStatus_Lookup.txt"
 
 UNKNOWN = "UNKNOWN"
 
+# What an FDA record (``fda_record`` and its cited rows) is made of. 2.0.0 (audit D4):
+# the MarketingStatus row and the lookup row a status is read from are cited, and a
+# table missing from the archive is UNKNOWN rather than an empty list. A record
+# without this version was written before and is reported as unverifiable_version.
+DRUGSFDA_RECORD_VERSION = "odd-drugsfda-record/2.0.0"
+
 # The SPL approval identifier, e.g. NDA202155 / ANDA091321 / BLA125057.
 _APPLICATION_ID = re.compile(r"^(?P<type>[A-Z]{2,5})(?P<number>\d{1,10})$")
 _LINK_HREF = re.compile(r'href="([^"]+)"[^>]*title="([^"]*)"', re.IGNORECASE)
 _DATA_UPDATED = re.compile(r"Data Last Updated:\s*([^<\n]{3,60})", re.IGNORECASE)
 
 __all__ = [
+    "DRUGSFDA_RECORD_VERSION",
     "ApplicationReference",
     "ArchiveSnapshot",
     "DrugsFdaStore",
     "LANDING_PAGE_URL",
     "LinkResult",
+    "decode_row",
     "extract_application_references",
     "find_application",
     "read_member_row",
+    "read_member_row_bytes",
     "resolve_download",
     "retrieve_archive",
 ]
@@ -410,15 +419,37 @@ def extract_application_references(
     )
 
 
-def read_member_row(archive_path: Path, member: str, row_number: int) -> str:
-    """Re-read one row from a preserved archive by member name and row number."""
+_REPLACEMENT = "\ufffd"
+_REPLACEMENT_BYTES = _REPLACEMENT.encode("utf-8")
+
+
+def decode_row(raw: bytes) -> tuple[str, int]:
+    """One archive line as text, and how many replacement characters it needed.
+
+    The line's own end (CR, LF) is not part of it. Bytes that are not UTF-8
+    become U+FFFD, as before (audit D10): one for each ill-formed part, as
+    Python's ``errors="replace"`` decides. The count says how many were put in,
+    so that the change is recorded rather than hidden. A U+FFFD written in the
+    source as UTF-8 is not counted.
+    """
+
+    line = raw.rstrip(b"\r\n")
+    try:
+        return line.decode("utf-8"), 0
+    except UnicodeDecodeError:
+        text = line.decode("utf-8", errors="replace")
+        return text, text.count(_REPLACEMENT) - line.count(_REPLACEMENT_BYTES)
+
+
+def read_member_row_bytes(archive_path: Path, member: str, row_number: int) -> bytes:
+    """Re-read one row's bytes, without its line end, by member name and row number."""
 
     try:
         with zipfile.ZipFile(archive_path) as archive:
             with archive.open(member) as stream:
                 for current, line in enumerate(stream, start=1):
                     if current == row_number:
-                        return line.decode("utf-8", errors="replace").rstrip("\r\n")
+                        return line.rstrip(b"\r\n")
     except (OSError, KeyError, zipfile.BadZipFile) as exc:
         raise MalformedArchive(
             f"preserved Drugs@FDA archive could not be read: {exc}",
@@ -428,6 +459,12 @@ def read_member_row(archive_path: Path, member: str, row_number: int) -> str:
         "the recorded row number is beyond the end of this archive member",
         details={"member": member, "row_number": row_number},
     )
+
+
+def read_member_row(archive_path: Path, member: str, row_number: int) -> str:
+    """Re-read one row from a preserved archive by member name and row number."""
+
+    return decode_row(read_member_row_bytes(archive_path, member, row_number))[0]
 
 
 def find_application(
@@ -483,16 +520,48 @@ def find_application(
                 marketing = _matching_rows(
                     archive, MARKETING_STATUS_TABLE, lambda row: _same_appl_no(row, reference)
                 )
-                lookup = _marketing_lookup(archive, names)
-                rows.extend(
-                    _row_payload(PRODUCTS_TABLE, r, archive_sha256, archive_raw_path)
-                    for r in products
+                used = {row.values.get("MarketingStatusID", "") for row in marketing}
+                lookup_rows = _matching_rows(
+                    archive,
+                    MARKETING_STATUS_LOOKUP,
+                    lambda row: row.get("MarketingStatusID", "") in used,
                 )
-                rows.extend(
-                    _row_payload(SUBMISSIONS_TABLE, r, archive_sha256, archive_raw_path)
-                    for r in submissions
+                status_by_product, notes = _marketing_statuses(
+                    marketing, lookup_rows, lookup_read=MARKETING_STATUS_LOOKUP in names
                 )
-                facts = _facts(application, products, submissions, marketing, lookup)
+                for table, cited in (
+                    (PRODUCTS_TABLE, products),
+                    (SUBMISSIONS_TABLE, submissions),
+                    (MARKETING_STATUS_TABLE, marketing),
+                    (MARKETING_STATUS_LOOKUP, lookup_rows),
+                ):
+                    rows.extend(
+                        _row_payload(table, r, archive_sha256, archive_raw_path) for r in cited
+                    )
+                absent = tuple(
+                    table
+                    for table in (
+                        PRODUCTS_TABLE,
+                        SUBMISSIONS_TABLE,
+                        MARKETING_STATUS_TABLE,
+                        MARKETING_STATUS_LOOKUP,
+                    )
+                    if table not in names
+                )
+                facts = _facts(application, products, submissions, status_by_product, absent)
+                if absent:
+                    notes.insert(
+                        0,
+                        f"not in the preserved archive, so never read: {', '.join(absent)}; "
+                        "the parts these tables state are UNKNOWN",
+                    )
+                if notes:
+                    return LinkResult(
+                        status=status,
+                        rows=tuple(rows),
+                        facts=facts,
+                        diagnostic="; ".join(notes),
+                    )
             return LinkResult(status=status, rows=tuple(rows), facts=facts)
     except (OSError, KeyError, zipfile.BadZipFile) as exc:
         return LinkResult(
@@ -509,6 +578,10 @@ class _Row:
     row_number: int
     raw_text: str
     values: dict[str, str]
+    raw_bytes: bytes = b""
+    replaced: int = 0
+    header_bytes: bytes = b""
+    header_replaced: int = 0
 
 
 def _matching_rows(
@@ -520,26 +593,81 @@ def _matching_rows(
         return []
     result: list[_Row] = []
     with archive.open(member) as stream:
-        header_line = stream.readline().decode("utf-8", errors="replace").rstrip("\r\n")
+        header_bytes = stream.readline().rstrip(b"\r\n")
+        header_line, header_replaced = decode_row(header_bytes)
         header = header_line.split("\t")
         for row_number, line in enumerate(stream, start=2):
-            text = line.decode("utf-8", errors="replace").rstrip("\r\n")
+            text, replaced = decode_row(line)
             if not text:
                 continue
             values = dict(zip(header, text.split("\t"), strict=False))
             if predicate(values):
-                result.append(_Row(member, row_number, text, values))
+                result.append(
+                    _Row(
+                        member,
+                        row_number,
+                        text,
+                        values,
+                        raw_bytes=line.rstrip(b"\r\n"),
+                        replaced=replaced,
+                        header_bytes=header_bytes,
+                        header_replaced=header_replaced,
+                    )
+                )
     return result
 
 
-def _marketing_lookup(archive: zipfile.ZipFile, names: set[str]) -> dict[str, str]:
-    if MARKETING_STATUS_LOOKUP not in names:
-        return {}
-    rows = _matching_rows(archive, MARKETING_STATUS_LOOKUP, lambda row: True)
-    return {
-        row.values.get("MarketingStatusID", ""): row.values.get("MarketingStatusDescription", "")
-        for row in rows
-    }
+def _marketing_statuses(
+    marketing: list[_Row], lookup_rows: list[_Row], *, lookup_read: bool
+) -> tuple[dict[str, str], list[str]]:
+    """Each product's marketing status, and a note for every one that is UNKNOWN by data.
+
+    A status is stated only when the source gives one answer: one description for
+    the ID, and one ID-description for the product. An ID with no lookup row, an
+    ID with two different descriptions, or a product with two different statuses
+    is ``UNKNOWN``, and the note says which. Nothing is chosen between rows.
+    """
+
+    descriptions: dict[str, set[str]] = {}
+    for row in lookup_rows:
+        descriptions.setdefault(row.values.get("MarketingStatusID", ""), set()).add(
+            row.values.get("MarketingStatusDescription", "").strip()
+        )
+    notes: list[str] = []
+    stated: dict[str, set[str]] = {}
+    for row in marketing:
+        product = row.values.get("ProductNo", "")
+        ident = row.values.get("MarketingStatusID", "")
+        found = descriptions.get(ident, set())
+        if len(found) == 1 and "" not in found:
+            stated.setdefault(product, set()).add(next(iter(found)))
+            continue
+        stated.setdefault(product, set()).add(UNKNOWN)
+        if not lookup_read:
+            continue  # the missing table is named once, by the caller
+        if not found or found == {""}:
+            notes.append(
+                f"{MARKETING_STATUS_LOOKUP} states no description for MarketingStatusID "
+                f"{ident!r} (product {product!r})"
+            )
+        else:
+            found.discard("")
+            notes.append(
+                f"{MARKETING_STATUS_LOOKUP} states {len(found)} different descriptions for "
+                f"MarketingStatusID {ident!r} (product {product!r})"
+            )
+    result: dict[str, str] = {}
+    for product, values in stated.items():
+        if len(values) == 1:
+            result[product] = next(iter(values))
+        else:
+            result[product] = UNKNOWN
+            if UNKNOWN not in values:
+                notes.append(
+                    f"{MARKETING_STATUS_TABLE} states {len(values)} different statuses for "
+                    f"product {product!r}"
+                )
+    return result, notes
 
 
 def _same_application(values: dict[str, str], reference: ApplicationReference) -> bool:
@@ -556,7 +684,7 @@ def _same_appl_no(values: dict[str, str], reference: ApplicationReference) -> bo
 def _row_payload(
     table: str, row: _Row, archive_sha256: str, archive_raw_path: str
 ) -> dict[str, Any]:
-    return {
+    payload: dict[str, Any] = {
         "archive_raw_path": archive_raw_path,
         "archive_sha256": archive_sha256,
         "row_number": row.row_number,
@@ -565,29 +693,37 @@ def _row_payload(
         "table_name": table,
         "zip_member": row.table,
     }
+    # Only a row that needed replacing carries these (audit D10), so a row
+    # that decodes cleanly is recorded exactly as before.
+    if row.replaced:
+        payload["row_replaced_sequences"] = row.replaced
+        payload["row_bytes_sha256"] = sha256_bytes(row.raw_bytes)
+    if row.header_replaced:
+        payload["header_replaced_sequences"] = row.header_replaced
+        payload["header_bytes_sha256"] = sha256_bytes(row.header_bytes)
+    return payload
 
 
 def _facts(
     application: _Row,
     products: list[_Row],
     submissions: list[_Row],
-    marketing: list[_Row],
-    lookup: dict[str, str],
+    status_by_product: dict[str, str],
+    absent: tuple[str, ...] = (),
 ) -> dict[str, Any]:
-    """Return FDA's own field values. Absent means UNKNOWN, never a guess."""
+    """Return FDA's own field values. Absent means UNKNOWN, never a guess.
 
-    status_by_product = {
-        row.values.get("ProductNo", ""): lookup.get(
-            row.values.get("MarketingStatusID", ""), UNKNOWN
-        )
-        for row in marketing
-    }
+    A table missing from the archive was never read, so its part is ``UNKNOWN``.
+    An empty list means the table was read to the end and states nothing for this
+    application.
+    """
+
     return {
         "application_number": _value(application.values, "ApplNo"),
         "application_type": _value(application.values, "ApplType"),
         "sponsor_name": _value(application.values, "SponsorName"),
         "application_public_notes": _value(application.values, "ApplPublicNotes"),
-        "products": [
+        "products": UNKNOWN if PRODUCTS_TABLE in absent else [
             {
                 "product_number": _value(row.values, "ProductNo"),
                 "product_name": _value(row.values, "DrugName"),
@@ -600,7 +736,7 @@ def _facts(
             }
             for row in products
         ],
-        "submissions": [
+        "submissions": UNKNOWN if SUBMISSIONS_TABLE in absent else [
             {
                 "submission_type": _value(row.values, "SubmissionType"),
                 "submission_number": _value(row.values, "SubmissionNo"),

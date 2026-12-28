@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from odd.answer import AnswerIncomplete, compose_answer
+from odd.answer import TYPE_ORDER, AnswerIncomplete, compose_answer
 from odd.catalog import (
     CATALOG_CANDIDATE_FIELDS,
     CATALOG_FRESHNESS_NOT_CHECKED,
@@ -73,9 +73,11 @@ _NOT_FOUND_NOTE = (
 )
 
 _NO_SELECTION_NOTE = (
-    "ODD does not choose between documents. Every preserved document whose own "
-    "text matched the query is listed here in storage order; name the set_id you "
-    "want in the next call."
+    "ODD does not choose between documents. Every document in the catalog whose "
+    "own text matched the query is listed here in storage order; name the set_id "
+    "you want in the next call. The catalog lists what was preserved when it was "
+    "built (catalog_built_at) and is not checked for freshness here: a document "
+    "preserved after that is not listed until `odd catalog build` is run again."
 )
 _FIND_NOTE = (
     "Each listed section states at least one term in its own title or own text "
@@ -159,7 +161,7 @@ class OddTools:
 
     # -- 1. which preserved documents could this question be about? ---------
     def find_documents(self, query: str) -> dict[str, Any]:
-        """List every preserved document whose own text matches ``query``.
+        """List every document in the catalog whose own text matches ``query``.
 
         The match is a case-insensitive substring of what the document states
         about itself -- its title, brand names, generic name, and active
@@ -443,6 +445,7 @@ class OddTools:
                     # separates cells; read rows from `tables` (Gold V1 S1-09).
                     "text_flattens_tables": bool(item.get("tables")),
                     "highlights": item.get("highlights", []),
+                    "images": item.get("images", []),
                     "evidence": item["evidence"],
                     **(
                         {"returned_as_descendant_of": item["returned_as_descendant_of"]}
@@ -648,6 +651,18 @@ class OddTools:
                         "zip_member": row.get("zip_member"),
                         "row_number": row.get("row_number"),
                         "row_sha256": row.get("row_sha256"),
+                        # Present only for a row with bytes it could not decode
+                        # (audit D10).
+                        **{
+                            key: row[key]
+                            for key in (
+                                "row_replaced_sequences",
+                                "row_bytes_sha256",
+                                "header_replaced_sequences",
+                                "header_bytes_sha256",
+                            )
+                            if key in row
+                        },
                     }
                     for row in rows
                     if isinstance(row, dict)
@@ -677,6 +692,24 @@ class OddTools:
     ) -> dict[str, Any]:
         """#40: the whole preserved label, assembled and checked by ODD."""
 
+        # A misspelt type would quietly give label order as if it were honoured
+        # (audit D12), so it is refused and the known types are named. Blank or
+        # absent still means label order; surrounding spaces are ignored.
+        if question_type is not None and not isinstance(question_type, str):
+            raise ToolError(
+                "BAD_ARGUMENT",
+                "question_type must be text",
+                argument="question_type",
+                received_type=type(question_type).__name__,
+            )
+        question_type = (question_type or "").strip() or None
+        if question_type is not None and question_type not in TYPE_ORDER:
+            raise ToolError(
+                "BAD_ARGUMENT",
+                "question_type must be one of " + ", ".join(TYPE_ORDER),
+                argument="question_type",
+                received=question_type,
+            )
         stored = self._resolve(set_id, source_version)
         raw = stored.raw
         header = (

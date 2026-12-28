@@ -28,13 +28,15 @@ from xml.etree import ElementTree
 from odd.connectors.dailymed.client import DailyMedConnector
 from odd.constants import CORE_EVIDENCE_SCHEMA_VERSION, CORE_NO_SELECTION_RULE_VERSION
 from odd.core.drugsfda import (
+    DRUGSFDA_RECORD_VERSION,
     ApplicationReference,
     ArchiveSnapshot,
     DrugsFdaStore,
     Occurrence,
+    decode_row,
     extract_application_references,
     find_application,
-    read_member_row,
+    read_member_row_bytes,
     resolve_download,
     retrieve_archive,
 )
@@ -332,6 +334,20 @@ class CorePipeline:
             # them all; the switch only decides what a slice returns. An index
             # request wins over a slice, so the switch would be dropped silently.
             raise ValueError("include_subsections applies to a slice only")
+        # A filter the request cannot honour is refused, never dropped (#54 K3):
+        # an index names every section, a slice takes codes or locators only, and
+        # a whole bundle takes codes or heading text only.
+        if index_only and (section_codes or section_locators or section_name_contains):
+            raise ValueError(
+                "an index names every section; section_codes, section_locators and "
+                "section_name_contains do not apply to an index"
+            )
+        if slice_only and section_name_contains:
+            raise ValueError(
+                "section_name_contains does not apply to a slice; use section codes or locators"
+            )
+        if not slice_only and not index_only and section_locators:
+            raise ValueError("section_locators apply to a slice only")
         raw = self.raw_store.resolve(set_id, source_version)
         xml_bytes = raw.label_path.read_bytes()
         archive_read: dict[str, str] = {}
@@ -359,6 +375,11 @@ class CorePipeline:
             path, status = self._keep(raw, index, "index.json", write=write)
             return EvidenceResult(payload=index, path=path, status=status)
         if slice_only:
+            # Read the label's own application numbers whenever any are asked
+            # for, so a number the label does not state is answered, not dropped.
+            stated = None
+            if any(value.strip() for value in application_numbers):
+                stated = _stated_approval_ids(parse_document_root(xml_bytes))
             piece = build_slice_payload(
                 normalized,
                 raw,
@@ -371,6 +392,7 @@ class CorePipeline:
                 regulatory_archive=archive_read or None,
                 section_payload=section_payload,
                 include_subsections=include_subsections,
+                label_application_numbers=stated,
             )
             name = f"slice-{slice_fingerprint(piece)}.json"
             path, status = self._keep(raw, piece, name, write=write)
@@ -694,10 +716,11 @@ class CorePipeline:
                     ),
                 )
             ]
-        if application_numbers:
+        wanted = {value.strip().casefold() for value in application_numbers if value.strip()}
+        if wanted:
             # Exact identity only. A prefix, a bare number, or a different
             # application type is a different application, so it matches nothing.
-            wanted = {value.strip().casefold() for value in application_numbers if value.strip()}
+            # A blank request names nothing, the same as the slice's own request.
             references = tuple(
                 reference
                 for reference in references
@@ -1000,14 +1023,31 @@ class CorePipeline:
         if sources is None:
             sources = payload.get("regulatory_evidence")
         if not isinstance(sources, list) or not sources:
+            index = payload.get("regulatory_index")
+            if isinstance(index, dict) and index.get("application_numbers"):
+                # An index carries counts of the rows an FDA record cites, not the
+                # record itself, so only its version is checked here.
+                current = index.get("record_version") == DRUGSFDA_RECORD_VERSION
+                return [
+                    Check(
+                        "regulatory_record_version",
+                        current,
+                        f"the FDA counts were written as {DRUGSFDA_RECORD_VERSION}"
+                        if current
+                        else "unverifiable_version: the FDA counts were written before "
+                        f"{DRUGSFDA_RECORD_VERSION}; rebuild the index to verify it",
+                    )
+                ], []
             return [], []
         checks: list[Check] = []
         failures: list[dict[str, Any]] = []
-        archives_ok = rows_ok = links_ok = 0
+        archives_ok = rows_ok = links_ok = stale = 0
         for index, source in enumerate(sources):
             if not isinstance(source, dict):
                 failures.append({"index": index, "reason": "regulatory source is not an object"})
                 continue
+            if source.get("record_version") != DRUGSFDA_RECORD_VERSION:
+                stale += 1
             archive = source.get("archive")
             if not isinstance(archive, dict):
                 failures.append({"index": index, "reason": "regulatory source carries no archive"})
@@ -1035,6 +1075,16 @@ class CorePipeline:
                 links_ok += 1
             else:
                 failures.append(link_failure)
+        checks.append(
+            Check(
+                "regulatory_record_version",
+                not stale,
+                f"every FDA record was written as {DRUGSFDA_RECORD_VERSION}"
+                if not stale
+                else f"unverifiable_version: {stale} FDA record(s) were written before "
+                f"{DRUGSFDA_RECORD_VERSION}; rebuild to verify them",
+            )
+        )
         checks.append(
             Check(
                 "regulatory_archive_sha256",
@@ -1069,24 +1119,55 @@ class CorePipeline:
                 failures.append({"index": index, "reason": "row evidence has no row number"})
                 continue
             try:
-                text = read_member_row(archive_path, member, number)
+                raw = read_member_row_bytes(archive_path, member, number)
             except ODDError as exc:
                 failures.append(
                     {"index": index, "reason": f"row could not be re-read: {exc.message}"}
                 )
                 continue
+            text, replaced = decode_row(raw)
+            reason: str | None
             if text != row.get("row_raw_text") or sha256_bytes(
                 text.encode("utf-8")
             ) != row.get("row_sha256"):
-                failures.append(
-                    {
-                        "index": index,
-                        "reason": "the row at this locator differs from the bundle",
-                        "row_number": number,
-                        "zip_member": member,
-                    }
-                )
+                reason = "the row at this locator differs from the bundle"
+            elif replaced != (row.get("row_replaced_sequences") or 0):
+                # Replaced bytes compare equal as text, so the count and the
+                # bytes themselves are compared too (audit D10).
+                reason = "the row's undecodable bytes are not the ones the bundle records"
+            elif replaced and sha256_bytes(raw) != row.get("row_bytes_sha256"):
+                reason = "the row's bytes differ from the bundle"
+            else:
+                reason = self._reread_header(archive_path, member, row)
+                if reason is None:
+                    continue
+            failures.append(
+                {
+                    "index": index,
+                    "reason": reason,
+                    "row_number": number,
+                    "zip_member": member,
+                }
+            )
         return failures
+
+    @staticmethod
+    def _reread_header(archive_path: Path, member: str, row: dict[str, Any]) -> str | None:
+        """Why the table header that names a row's columns differs, if it does (D10)."""
+
+        try:
+            raw = read_member_row_bytes(archive_path, member, 1)
+        except ODDError as exc:
+            return f"row could not be re-read: its table header: {exc.message}"
+        _, replaced = decode_row(raw)
+        if replaced != (row.get("header_replaced_sequences") or 0):
+            return (
+                "the row's table header: its undecodable bytes are not the ones "
+                "the bundle records"
+            )
+        if replaced and sha256_bytes(raw) != row.get("header_bytes_sha256"):
+            return "the row's table header bytes differ from the bundle"
+        return None
 
     def _recheck_link(
         self,
@@ -1370,6 +1451,7 @@ def _regulatory_payload(
         "archive": archive,
         "authority": "FDA",
         "fda_record": facts,
+        "record_version": DRUGSFDA_RECORD_VERSION,
         "link": {
             "diagnostic": diagnostic,
             "fda_evidence": {"rows": list(fda_rows)},
@@ -1527,6 +1609,26 @@ def _reverify_index_entry(
 
 
 _SLICE_PREFIX = "odd-core-evidence-slice/"
+
+
+def _stated_approval_ids(root: ElementTree.Element) -> tuple[str, ...]:
+    """Every approval identifier the label states, in any form (audit D5).
+
+    This is wider than the identifiers ODD can link: a form ODD does not link
+    (an OTC monograph ``M012``, say) is still stated by the label, so a request
+    for it must not be answered "the label does not state it".
+    """
+
+    found: set[str] = set()
+    for element in root.iter():
+        if not isinstance(element.tag, str) or element.tag.rsplit("}", 1)[-1] != "approval":
+            continue
+        for child in element:
+            if isinstance(child.tag, str) and child.tag.rsplit("}", 1)[-1] == "id":
+                extension = (child.attrib.get("extension") or "").strip().upper()
+                if extension:
+                    found.add(extension)
+    return tuple(sorted(found))
 
 
 def _reverify_section(

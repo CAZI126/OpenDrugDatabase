@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, date, datetime
@@ -897,8 +897,29 @@ MIGRATION_5_STATEMENTS = (
 class SQLiteRepository:
     """Narrow repository with explicit transactions and read models."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, raw_root: Path | None = None) -> None:
         self.path = path.resolve()
+        # Where preserved raw files live now. Read before the stored absolute
+        # path, so a moved data folder still verifies (D7).
+        self.raw_root = raw_root.resolve() if raw_root is not None else None
+
+    def locate_raw_file(self, source: Mapping[str, Any], column: str) -> Path:
+        """Return the path to read for a stored raw file column.
+
+        The stored value is never rewritten. For a DailyMed raw file, the same
+        file under the current raw store is read when it is there, and the
+        stored path otherwise (audit D7). A repository built without
+        ``raw_root`` reads only the stored path, as before.
+        """
+
+        stored = str(source[column])
+        if self.raw_root is None or source.get("provider") != "DailyMed":
+            return Path(stored)
+        from odd.provenance.raw_store import RawStore
+
+        return RawStore(self.raw_root).locate(
+            stored, str(source["source_document_id"]), str(source["source_version"])
+        )
 
     def initialize_schema(self) -> None:
         try:
@@ -915,60 +936,48 @@ class SQLiteRepository:
                     for row in connection.execute("SELECT version FROM schema_migrations")
                 }
                 if "2" not in applied:
-                    connection.execute("BEGIN IMMEDIATE")
-                    try:
-                        for statement in MIGRATION_2_STATEMENTS:
-                            connection.execute(statement)
-                        self._backfill_lineages(connection)
-                        connection.execute(
-                            "INSERT INTO schema_migrations(version) VALUES (?)",
-                            ("2",),
-                        )
-                        connection.commit()
-                    except Exception:
-                        connection.rollback()
-                        raise
+                    self._apply_migration(
+                        connection, "2", MIGRATION_2_STATEMENTS, backfill_lineages=True
+                    )
                 if "3" not in applied:
-                    connection.execute("BEGIN IMMEDIATE")
-                    try:
-                        for statement in MIGRATION_3_STATEMENTS:
-                            connection.execute(statement)
-                        connection.execute(
-                            "INSERT INTO schema_migrations(version) VALUES (?)",
-                            ("3",),
-                        )
-                        connection.commit()
-                    except Exception:
-                        connection.rollback()
-                        raise
+                    self._apply_migration(connection, "3", MIGRATION_3_STATEMENTS)
                 if "4" not in applied:
-                    connection.execute("BEGIN IMMEDIATE")
-                    try:
-                        for statement in MIGRATION_4_STATEMENTS:
-                            connection.execute(statement)
-                        connection.execute(
-                            "INSERT INTO schema_migrations(version) VALUES (?)",
-                            ("4",),
-                        )
-                        connection.commit()
-                    except Exception:
-                        connection.rollback()
-                        raise
+                    self._apply_migration(connection, "4", MIGRATION_4_STATEMENTS)
                 if "5" not in applied:
-                    connection.execute("BEGIN IMMEDIATE")
-                    try:
-                        for statement in MIGRATION_5_STATEMENTS:
-                            connection.execute(statement)
-                        connection.execute(
-                            "INSERT INTO schema_migrations(version) VALUES (?)",
-                            ("5",),
-                        )
-                        connection.commit()
-                    except Exception:
-                        connection.rollback()
-                        raise
+                    self._apply_migration(connection, "5", MIGRATION_5_STATEMENTS)
         except sqlite3.Error as exc:
             raise DatabaseFailure(f"could not initialize SQLite schema: {exc}") from exc
+
+    def _apply_migration(
+        self,
+        connection: sqlite3.Connection,
+        version: str,
+        statements: tuple[str, ...],
+        *,
+        backfill_lineages: bool = False,
+    ) -> None:
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            # Another process may have applied this version after we read the
+            # applied set and before we took the write lock.
+            already_applied = connection.execute(
+                "SELECT 1 FROM schema_migrations WHERE version = ?", (version,)
+            ).fetchone()
+            if already_applied is not None:
+                connection.rollback()
+                return
+            for statement in statements:
+                connection.execute(statement)
+            if backfill_lineages:
+                self._backfill_lineages(connection)
+            connection.execute(
+                "INSERT INTO schema_migrations(version) VALUES (?)",
+                (version,),
+            )
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
 
     @staticmethod
     def _backfill_lineages(connection: sqlite3.Connection) -> None:
@@ -3976,7 +3985,20 @@ class SQLiteRepository:
         except sqlite3.Error as exc:
             raise DatabaseFailure(f"SQLite normalized output lookup failed: {exc}") from exc
 
-    def get_stored_document(self, document_id: str) -> StoredDocumentVersion:
+    def get_stored_document(
+        self,
+        document_id: str,
+        *,
+        history_snapshot_id: str | None = None,
+        use_history: bool = True,
+    ) -> StoredDocumentVersion:
+        """Load one stored version for a diff.
+
+        By default the publication date comes from the newest history snapshot.
+        A diff re-check names the snapshot the diff was made with, or turns
+        history off when the diff was made before any history was known.
+        """
+
         document = self.get_document(document_id)
         source = self.get_source_record(document_id)
         normalized = self.get_normalized_bytes(document_id)
@@ -3984,7 +4006,7 @@ class SQLiteRepository:
             raise SourceNotFound(
                 "normalized document was not found", details={"document_id": document_id}
             )
-        raw_path = Path(str(source["raw_path"]))
+        raw_path = self.locate_raw_file(source, "raw_path")
         try:
             raw_bytes = raw_path.read_bytes()
         except OSError as exc:
@@ -4002,7 +4024,9 @@ class SQLiteRepository:
                 },
             )
         xml_identifiers = extract_section_xml_identifiers(raw_bytes)
-        publication_date, publication_source = self._publication_metadata(document_id)
+        publication_date, publication_source = self._publication_metadata(
+            document_id, history_snapshot_id=history_snapshot_id, use_history=use_history
+        )
         section_values = self.get_sections(document_id)
         sections = tuple(
             StoredSection(
@@ -4063,7 +4087,9 @@ class SQLiteRepository:
             publication_date_source=publication_source,
             retrieved_at=_parse_datetime(str(source["retrieved_at"])),
             raw_sha256=str(source["raw_sha256"]),
-            raw_path=str(raw_path),
+            # The recorded path, as in ingestion_metadata, even when the file was
+            # found under a moved data folder (audit D7).
+            raw_path=str(source["raw_path"]),
             parser_version=str(document["parser_version"]),
             schema_version=str(document["schema_version"]),
             mapping_version=str(document["mapping_version"]),
@@ -4084,7 +4110,13 @@ class SQLiteRepository:
             sections=sections,
         )
 
-    def _publication_metadata(self, document_id: str) -> tuple[date | None, str | None]:
+    def _publication_metadata(
+        self,
+        document_id: str,
+        *,
+        history_snapshot_id: str | None = None,
+        use_history: bool = True,
+    ) -> tuple[date | None, str | None]:
         try:
             with self._connect() as connection:
                 row = connection.execute(
@@ -4101,17 +4133,34 @@ class SQLiteRepository:
                 ).fetchone()
                 if row is None:
                     return None, None
-                history_row = connection.execute(
-                    """
-                    SELECT lhe.publication_date
-                    FROM lineage_history_entries lhe
-                    JOIN lineage_history_snapshots lhs
-                      ON lhs.id = lhe.history_snapshot_id
-                    WHERE lhe.lineage_id = ? AND lhe.source_version = ?
-                    ORDER BY lhs.retrieved_at DESC, lhs.id DESC LIMIT 1
-                    """,
-                    (row["lineage_id"], row["source_version"]),
-                ).fetchone()
+                history_row = (
+                    connection.execute(
+                        """
+                        SELECT lhe.publication_date
+                        FROM lineage_history_entries lhe
+                        JOIN lineage_history_snapshots lhs
+                          ON lhs.id = lhe.history_snapshot_id
+                        WHERE lhe.lineage_id = ? AND lhe.source_version = ?
+                          AND (
+                            ? IS NULL
+                            OR (lhs.retrieved_at, lhs.id) <= (
+                              SELECT ref.retrieved_at, ref.id
+                              FROM lineage_history_snapshots ref
+                              WHERE ref.id = ?
+                            )
+                          )
+                        ORDER BY lhs.retrieved_at DESC, lhs.id DESC LIMIT 1
+                        """,
+                        (
+                            row["lineage_id"],
+                            row["source_version"],
+                            history_snapshot_id,
+                            history_snapshot_id,
+                        ),
+                    ).fetchone()
+                    if use_history
+                    else None
+                )
                 if history_row is not None and history_row["publication_date"]:
                     return (
                         date.fromisoformat(str(history_row["publication_date"])),
