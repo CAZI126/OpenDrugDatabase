@@ -46,12 +46,19 @@ MARKETING_STATUS_LOOKUP = "MarketingStatus_Lookup.txt"
 
 UNKNOWN = "UNKNOWN"
 
+# What an FDA record (``fda_record`` and its cited rows) is made of. 2.0.0 (audit D4):
+# the MarketingStatus row and the lookup row a status is read from are cited, and a
+# table missing from the archive is UNKNOWN rather than an empty list. A record
+# without this version was written before and is reported as unverifiable_version.
+DRUGSFDA_RECORD_VERSION = "odd-drugsfda-record/2.0.0"
+
 # The SPL approval identifier, e.g. NDA202155 / ANDA091321 / BLA125057.
 _APPLICATION_ID = re.compile(r"^(?P<type>[A-Z]{2,5})(?P<number>\d{1,10})$")
 _LINK_HREF = re.compile(r'href="([^"]+)"[^>]*title="([^"]*)"', re.IGNORECASE)
 _DATA_UPDATED = re.compile(r"Data Last Updated:\s*([^<\n]{3,60})", re.IGNORECASE)
 
 __all__ = [
+    "DRUGSFDA_RECORD_VERSION",
     "ApplicationReference",
     "ArchiveSnapshot",
     "DrugsFdaStore",
@@ -483,16 +490,48 @@ def find_application(
                 marketing = _matching_rows(
                     archive, MARKETING_STATUS_TABLE, lambda row: _same_appl_no(row, reference)
                 )
-                lookup = _marketing_lookup(archive, names)
-                rows.extend(
-                    _row_payload(PRODUCTS_TABLE, r, archive_sha256, archive_raw_path)
-                    for r in products
+                used = {row.values.get("MarketingStatusID", "") for row in marketing}
+                lookup_rows = _matching_rows(
+                    archive,
+                    MARKETING_STATUS_LOOKUP,
+                    lambda row: row.get("MarketingStatusID", "") in used,
                 )
-                rows.extend(
-                    _row_payload(SUBMISSIONS_TABLE, r, archive_sha256, archive_raw_path)
-                    for r in submissions
+                status_by_product, notes = _marketing_statuses(
+                    marketing, lookup_rows, lookup_read=MARKETING_STATUS_LOOKUP in names
                 )
-                facts = _facts(application, products, submissions, marketing, lookup)
+                for table, cited in (
+                    (PRODUCTS_TABLE, products),
+                    (SUBMISSIONS_TABLE, submissions),
+                    (MARKETING_STATUS_TABLE, marketing),
+                    (MARKETING_STATUS_LOOKUP, lookup_rows),
+                ):
+                    rows.extend(
+                        _row_payload(table, r, archive_sha256, archive_raw_path) for r in cited
+                    )
+                absent = tuple(
+                    table
+                    for table in (
+                        PRODUCTS_TABLE,
+                        SUBMISSIONS_TABLE,
+                        MARKETING_STATUS_TABLE,
+                        MARKETING_STATUS_LOOKUP,
+                    )
+                    if table not in names
+                )
+                facts = _facts(application, products, submissions, status_by_product, absent)
+                if absent:
+                    notes.insert(
+                        0,
+                        f"not in the preserved archive, so never read: {', '.join(absent)}; "
+                        "the parts these tables state are UNKNOWN",
+                    )
+                if notes:
+                    return LinkResult(
+                        status=status,
+                        rows=tuple(rows),
+                        facts=facts,
+                        diagnostic="; ".join(notes),
+                    )
             return LinkResult(status=status, rows=tuple(rows), facts=facts)
     except (OSError, KeyError, zipfile.BadZipFile) as exc:
         return LinkResult(
@@ -532,14 +571,57 @@ def _matching_rows(
     return result
 
 
-def _marketing_lookup(archive: zipfile.ZipFile, names: set[str]) -> dict[str, str]:
-    if MARKETING_STATUS_LOOKUP not in names:
-        return {}
-    rows = _matching_rows(archive, MARKETING_STATUS_LOOKUP, lambda row: True)
-    return {
-        row.values.get("MarketingStatusID", ""): row.values.get("MarketingStatusDescription", "")
-        for row in rows
-    }
+def _marketing_statuses(
+    marketing: list[_Row], lookup_rows: list[_Row], *, lookup_read: bool
+) -> tuple[dict[str, str], list[str]]:
+    """Each product's marketing status, and a note for every one that is UNKNOWN by data.
+
+    A status is stated only when the source gives one answer: one description for
+    the ID, and one ID-description for the product. An ID with no lookup row, an
+    ID with two different descriptions, or a product with two different statuses
+    is ``UNKNOWN``, and the note says which. Nothing is chosen between rows.
+    """
+
+    descriptions: dict[str, set[str]] = {}
+    for row in lookup_rows:
+        descriptions.setdefault(row.values.get("MarketingStatusID", ""), set()).add(
+            row.values.get("MarketingStatusDescription", "").strip()
+        )
+    notes: list[str] = []
+    stated: dict[str, set[str]] = {}
+    for row in marketing:
+        product = row.values.get("ProductNo", "")
+        ident = row.values.get("MarketingStatusID", "")
+        found = descriptions.get(ident, set())
+        if len(found) == 1 and "" not in found:
+            stated.setdefault(product, set()).add(next(iter(found)))
+            continue
+        stated.setdefault(product, set()).add(UNKNOWN)
+        if not lookup_read:
+            continue  # the missing table is named once, by the caller
+        if not found or found == {""}:
+            notes.append(
+                f"{MARKETING_STATUS_LOOKUP} states no description for MarketingStatusID "
+                f"{ident!r} (product {product!r})"
+            )
+        else:
+            found.discard("")
+            notes.append(
+                f"{MARKETING_STATUS_LOOKUP} states {len(found)} different descriptions for "
+                f"MarketingStatusID {ident!r} (product {product!r})"
+            )
+    result: dict[str, str] = {}
+    for product, values in stated.items():
+        if len(values) == 1:
+            result[product] = next(iter(values))
+        else:
+            result[product] = UNKNOWN
+            if UNKNOWN not in values:
+                notes.append(
+                    f"{MARKETING_STATUS_TABLE} states {len(values)} different statuses for "
+                    f"product {product!r}"
+                )
+    return result, notes
 
 
 def _same_application(values: dict[str, str], reference: ApplicationReference) -> bool:
@@ -571,23 +653,22 @@ def _facts(
     application: _Row,
     products: list[_Row],
     submissions: list[_Row],
-    marketing: list[_Row],
-    lookup: dict[str, str],
+    status_by_product: dict[str, str],
+    absent: tuple[str, ...] = (),
 ) -> dict[str, Any]:
-    """Return FDA's own field values. Absent means UNKNOWN, never a guess."""
+    """Return FDA's own field values. Absent means UNKNOWN, never a guess.
 
-    status_by_product = {
-        row.values.get("ProductNo", ""): lookup.get(
-            row.values.get("MarketingStatusID", ""), UNKNOWN
-        )
-        for row in marketing
-    }
+    A table missing from the archive was never read, so its part is ``UNKNOWN``.
+    An empty list means the table was read to the end and states nothing for this
+    application.
+    """
+
     return {
         "application_number": _value(application.values, "ApplNo"),
         "application_type": _value(application.values, "ApplType"),
         "sponsor_name": _value(application.values, "SponsorName"),
         "application_public_notes": _value(application.values, "ApplPublicNotes"),
-        "products": [
+        "products": UNKNOWN if PRODUCTS_TABLE in absent else [
             {
                 "product_number": _value(row.values, "ProductNo"),
                 "product_name": _value(row.values, "DrugName"),
@@ -600,7 +681,7 @@ def _facts(
             }
             for row in products
         ],
-        "submissions": [
+        "submissions": UNKNOWN if SUBMISSIONS_TABLE in absent else [
             {
                 "submission_type": _value(row.values, "SubmissionType"),
                 "submission_number": _value(row.values, "SubmissionNo"),
