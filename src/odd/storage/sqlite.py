@@ -915,60 +915,48 @@ class SQLiteRepository:
                     for row in connection.execute("SELECT version FROM schema_migrations")
                 }
                 if "2" not in applied:
-                    connection.execute("BEGIN IMMEDIATE")
-                    try:
-                        for statement in MIGRATION_2_STATEMENTS:
-                            connection.execute(statement)
-                        self._backfill_lineages(connection)
-                        connection.execute(
-                            "INSERT INTO schema_migrations(version) VALUES (?)",
-                            ("2",),
-                        )
-                        connection.commit()
-                    except Exception:
-                        connection.rollback()
-                        raise
+                    self._apply_migration(
+                        connection, "2", MIGRATION_2_STATEMENTS, backfill_lineages=True
+                    )
                 if "3" not in applied:
-                    connection.execute("BEGIN IMMEDIATE")
-                    try:
-                        for statement in MIGRATION_3_STATEMENTS:
-                            connection.execute(statement)
-                        connection.execute(
-                            "INSERT INTO schema_migrations(version) VALUES (?)",
-                            ("3",),
-                        )
-                        connection.commit()
-                    except Exception:
-                        connection.rollback()
-                        raise
+                    self._apply_migration(connection, "3", MIGRATION_3_STATEMENTS)
                 if "4" not in applied:
-                    connection.execute("BEGIN IMMEDIATE")
-                    try:
-                        for statement in MIGRATION_4_STATEMENTS:
-                            connection.execute(statement)
-                        connection.execute(
-                            "INSERT INTO schema_migrations(version) VALUES (?)",
-                            ("4",),
-                        )
-                        connection.commit()
-                    except Exception:
-                        connection.rollback()
-                        raise
+                    self._apply_migration(connection, "4", MIGRATION_4_STATEMENTS)
                 if "5" not in applied:
-                    connection.execute("BEGIN IMMEDIATE")
-                    try:
-                        for statement in MIGRATION_5_STATEMENTS:
-                            connection.execute(statement)
-                        connection.execute(
-                            "INSERT INTO schema_migrations(version) VALUES (?)",
-                            ("5",),
-                        )
-                        connection.commit()
-                    except Exception:
-                        connection.rollback()
-                        raise
+                    self._apply_migration(connection, "5", MIGRATION_5_STATEMENTS)
         except sqlite3.Error as exc:
             raise DatabaseFailure(f"could not initialize SQLite schema: {exc}") from exc
+
+    def _apply_migration(
+        self,
+        connection: sqlite3.Connection,
+        version: str,
+        statements: tuple[str, ...],
+        *,
+        backfill_lineages: bool = False,
+    ) -> None:
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            # Another process may have applied this version after we read the
+            # applied set and before we took the write lock.
+            already_applied = connection.execute(
+                "SELECT 1 FROM schema_migrations WHERE version = ?", (version,)
+            ).fetchone()
+            if already_applied is not None:
+                connection.rollback()
+                return
+            for statement in statements:
+                connection.execute(statement)
+            if backfill_lineages:
+                self._backfill_lineages(connection)
+            connection.execute(
+                "INSERT INTO schema_migrations(version) VALUES (?)",
+                (version,),
+            )
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
 
     @staticmethod
     def _backfill_lineages(connection: sqlite3.Connection) -> None:
