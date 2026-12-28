@@ -116,7 +116,9 @@ def test_a_cell_lists_the_footnotes_it_refers_to() -> None:
 
 
 def test_the_versions_say_the_output_changed() -> None:
-    assert MARKUP_VERSION == "odd-markup/1.2.0"
+    # 1.2.0 added footnote references (D1); a later change may raise it again (D9: 1.3.0).
+    markup = tuple(int(n) for n in MARKUP_VERSION.rsplit("/", 1)[1].split("."))
+    assert markup >= (1, 2, 0)
     # 1.4.0 added footnote_refs (D1); a later change may raise it again (D2: 1.5.0).
     major, minor, _ = (int(n) for n in TABLES_SCHEMA_VERSION.rsplit("/", 1)[1].split("."))
     assert (major, minor) >= (1, 4)
