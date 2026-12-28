@@ -27,7 +27,9 @@ from odd.core.markup import MARKUP_VERSION
 from odd.core.tables import (
     TABLES_SCHEMA_VERSION,
     footnote_ids,
+    media_by_id,
     section_highlights,
+    section_images,
     section_layout,
 )
 from odd.errors import ProvenanceValidationFailure
@@ -417,6 +419,7 @@ def _with_tables(items: list[dict[str, Any]], raw: RawDocument) -> list[dict[str
     by_locator = {value: element for element, value in locators.items()}
     parents = {child: parent for parent in root.iter() for child in parent}
     names = footnote_ids(root)
+    media = media_by_id(root)
     for item in items:
         locator = item["evidence"]["xml_locator"]
         element = by_locator.get(locator)
@@ -439,6 +442,11 @@ def _with_tables(items: list[dict[str, Any]], raw: RawDocument) -> list[dict[str
         item["heading_marked"] = layout["heading_marked"]
         # Highlights sit outside <text>: returned beside it, never dropped silently.
         item["highlights"] = section_highlights(element, locators=locators, names=names)
+        # A figure's caption sits outside <text>, often in another section: returned
+        # beside the [image: ...] marks it belongs to (audit D2).
+        item["images"] = section_images(
+            element, locators=locators, names=names, media=media
+        )
     return items
 
 
