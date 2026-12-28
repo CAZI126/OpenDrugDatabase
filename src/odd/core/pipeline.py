@@ -332,6 +332,20 @@ class CorePipeline:
             # them all; the switch only decides what a slice returns. An index
             # request wins over a slice, so the switch would be dropped silently.
             raise ValueError("include_subsections applies to a slice only")
+        # A filter the request cannot honour is refused, never dropped (#54 K3):
+        # an index names every section, a slice takes codes or locators only, and
+        # a whole bundle takes codes or heading text only.
+        if index_only and (section_codes or section_locators or section_name_contains):
+            raise ValueError(
+                "an index names every section; section_codes, section_locators and "
+                "section_name_contains do not apply to an index"
+            )
+        if slice_only and section_name_contains:
+            raise ValueError(
+                "section_name_contains does not apply to a slice; use section codes or locators"
+            )
+        if not slice_only and not index_only and section_locators:
+            raise ValueError("section_locators apply to a slice only")
         raw = self.raw_store.resolve(set_id, source_version)
         xml_bytes = raw.label_path.read_bytes()
         archive_read: dict[str, str] = {}

@@ -69,7 +69,7 @@ def test_a_slice_that_asks_for_nothing_is_an_input_error(
         ("--slice", "--section-code", "34067-9"),
         ("--slice", "--include-drugsfda"),
         ("--slice", "--include-drugsfda", "--application-number", "NDA202155"),
-        ("--slice", "--section-name", "INDICATIONS"),
+        # --slice --section-name is refused by its own check (PR #34), not this one.
         ("--index-only",),
         (),
     ],
